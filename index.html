@@ -123,6 +123,9 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbyggiIwy5-wK-YZ4fEU6Tob
 /* ================= 共用工具 ================= */
 const $ = s => document.querySelector(s);
 const WD = '日一二三四五六';
+const ADMIN_ACC = 'admin';   // 系統管理者帳號：單獨存在，不列入員工
+const notAdmin = x => x && x.帳號 !== ADMIN_ACC;
+function stripAdminHome(j){ j.employees = (j.employees || []).filter(notAdmin); return j; }
 const PERM_ORDER = ['viewAll','approve','manageEmployees','manageSettings'];
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch(e) { return null; } },
@@ -244,7 +247,7 @@ function logout(silent){
 async function loadHome(first){
   try {
     const j = await api('home');
-    S.home = j; S.offset = j.serverTime - Date.now();
+    S.home = stripAdminHome(j); S.offset = j.serverTime - Date.now();
     if (!S.rmTimer) S.rmTimer = setInterval(checkRemind, 20000);
     setTimeout(checkRemind, 1500);
     document.title = j.settings['公司名稱'] + '｜上班打卡';
@@ -259,8 +262,9 @@ function renderShell(){
   const h = S.home;
   const tabs = [['punch','🕘 打卡'],['apply','📝 申請'],['approve','✅ 簽核'],['report','📊 出勤月報'],['admin','⚙️ 管理'],['mine','👤 我的']]
     .filter(([k]) => k !== 'approve' || can('approve'))
-    .filter(([k]) => k !== 'admin' || can('manageEmployees') || can('manageSettings'));
-  if (!tabs.some(t => t[0] === S.tab)) S.tab = 'punch';
+    .filter(([k]) => k !== 'admin' || can('manageEmployees') || can('manageSettings'))
+    .filter(([k]) => !h.me.isAdmin || (k !== 'punch' && k !== 'apply'));   // 系統管理者不打卡、不申請
+  if (!tabs.some(t => t[0] === S.tab)) S.tab = h.me.isAdmin ? 'admin' : 'punch';
   $('#app').innerHTML = `<header class="top"><div class="bar"><h1>${esc(h.settings['公司名稱'])}</h1>
     <div class="who">${esc(h.me.姓名)}<br>${esc(h.me.身分)}</div></div>
     <nav class="tabs">${tabs.map(([k,t]) => `<button data-t="${k}" class="${S.tab===k?'on':''}">${t}${k==='approve'&&h.pendingApprove?`<span class="badge">${h.pendingApprove}</span>`:''}${k==='punch'&&h.pendingOT.length?`<span class="badge">${h.pendingOT.length}</span>`:''}</button>`).join('')}</nav></header>
@@ -427,7 +431,7 @@ function openOT(o){
 const REMIND_MIN = 5;
 async function quietRefresh(){
   try {
-    const j = await api('home'); S.home = j; S.offset = j.serverTime - Date.now();
+    const j = await api('home'); S.home = stripAdminHome(j); S.offset = j.serverTime - Date.now();
     if (S.tab === 'punch' && $('#modal').classList.contains('hidden')) renderShell();
   } catch(e) {}
 }
@@ -552,7 +556,9 @@ function viewReport(){
   $('#ob').onchange = () => { S.onlyBad = $('#ob').checked; if (S.report) renderReport(); };
   $('#q').onclick = e => busy(e.target, async () => {
     const v = $('#mo').value; if (!v) throw new Error('請選擇月份');
-    S.report = await api('report', { month: v.replace('-', '/'), account: all ? $('#em').value : '', group: all && $('#eg') ? $('#eg').value : '' });
+    const rp = await api('report', { month: v.replace('-', '/'), account: all ? $('#em').value : '', group: all && $('#eg') ? $('#eg').value : '' });
+    rp.summary = rp.summary.filter(notAdmin); rp.details = rp.details.filter(notAdmin); rp.overtime = rp.overtime.filter(notAdmin);
+    S.report = rp;
     renderReport();
   });
   if (S.report) renderReport(); else $('#q').click();
@@ -617,14 +623,14 @@ async function viewAdmin(){
   $('#main').innerHTML = `<div class="seg" id="atabs" style="overflow-x:auto">${tabs.map(([k,t]) => `<button data-a="${k}" class="${S.adminTab===k?'on':''}">${t}</button>`).join('')}</div><div id="abox"><p class="muted">載入中…</p></div>`;
   document.querySelectorAll('#atabs button').forEach(b => b.onclick = () => { S.adminTab = b.dataset.a; viewAdmin(); });
   try {
-    if (!S.admin || S.adminDirty) { S.admin = await api('adminData'); S.adminDirty = false; }
+    if (!S.admin || S.adminDirty) { S.admin = await api('adminData'); S.admin.employees = S.admin.employees.filter(notAdmin); S.adminDirty = false; }
     if (!$('#abox') || S.tab !== 'admin') return; // 已切換到別的分頁
     ({ emp: aEmp, sch: aSch, loc: aLoc, role: aRole, set: aSet, pl: aPl })[S.adminTab]();
   } catch(e) { const ab = $('#abox'); if (ab) ab.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
 }
 async function reloadAdmin(){
   S.adminDirty = true; await viewAdmin();
-  api('home').then(j => { S.home.employees = j.employees; S.home.groups = j.groups; }).catch(() => {});
+  api('home').then(j => { S.home.employees = stripAdminHome(j).employees; S.home.groups = j.groups; }).catch(() => {});
 }
 function locName(ids){
   if (ids === '全部') return '全部地點';
@@ -899,6 +905,7 @@ function aPl(){
     <div style="flex:0 0 auto;margin-bottom:10px"><button class="btn" id="p_q">查詢</button></div></div></div><div id="p_box"></div>`;
   $('#p_q').onclick = ev => busy(ev.target, async () => {
     const j = await api('punchList', { from: $('#p_f').value, to: $('#p_t').value, account: $('#p_e').value });
+    j.list = j.list.filter(notAdmin);
     if (!$('#p_box')) return;
     $('#p_box').innerHTML = `<div class="card"><h2>共 ${j.list.length} 筆</h2><div class="tw"><table><thead><tr><th>打卡時間</th><th>姓名</th><th>類別</th><th>班別日期</th><th>判定</th><th>地點</th><th>距離</th><th>位置</th><th>備註</th></tr></thead><tbody>
       ${j.list.map(p => `<tr class="${/遲到|早退/.test(p.判定)?'bad':''}"><td>${roc(p.打卡時間)}</td><td>${esc(p.姓名)}</td><td>${esc(p.類別)}</td><td>${roc(p.班別日期)}</td><td>${esc(p.判定)}${p.差異分鐘?' '+esc(p.差異分鐘)+'分':''}</td><td>${esc(p.地點)}</td><td>${esc(p.距離公尺)}m</td><td><a href="https://www.google.com/maps?q=${esc(p.緯度)},${esc(p.經度)}" target="_blank" rel="noopener">地圖</a></td><td>${esc(p.備註)}</td></tr>`).join('')}
@@ -913,7 +920,7 @@ function viewMine(){
   $('#main').innerHTML = `<div class="card"><h2>👤 ${esc(h.me.姓名)}</h2>
     <p class="muted">帳號：${esc(h.me.帳號)}　身分：${esc(h.me.身分)}</p>
     <p class="muted">可使用功能：打卡、申請、查看自己的出勤${h.me.perms.map(p => '、' + esc(h.permNames[p])).join('')}</p>
-    <p class="muted">可打卡地點：${h.locations.map(l => esc(l.名稱)).join('、') || '未設定'}</p></div>
+    ${h.me.isAdmin ? '<p class="muted">系統管理者帳號單獨存在，不列入員工、不需要打卡。</p>' : `<p class="muted">可打卡地點：${h.locations.map(l => esc(l.名稱)).join('、') || '未設定'}</p>`}</div>
     <div class="card"><h2>修改密碼</h2>
     <label class="f">目前密碼<input type="password" id="o" autocomplete="current-password"></label>
     <label class="f">新密碼（至少 4 個字）<input type="password" id="n1" autocomplete="new-password"></label>
