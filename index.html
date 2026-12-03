@@ -619,13 +619,14 @@ async function viewAdmin(){
   if (can('manageEmployees')) tabs.push(['emp','員工'], ['sch','班表']);
   if (can('manageSettings')) tabs.push(['loc','打卡地點'], ['role','身分權限'], ['set','系統設定']);
   if (can('viewAll')) tabs.push(['pl','打卡紀錄']);
+  if (S.home.me.isAdmin) tabs.push(['backup','備份與重置']);
   if (!tabs.some(t => t[0] === S.adminTab)) S.adminTab = tabs[0][0];
   $('#main').innerHTML = `<div class="seg" id="atabs" style="overflow-x:auto">${tabs.map(([k,t]) => `<button data-a="${k}" class="${S.adminTab===k?'on':''}">${t}</button>`).join('')}</div><div id="abox"><p class="muted">載入中…</p></div>`;
   document.querySelectorAll('#atabs button').forEach(b => b.onclick = () => { S.adminTab = b.dataset.a; viewAdmin(); });
   try {
     if (!S.admin || S.adminDirty) { S.admin = await api('adminData'); S.admin.employees = S.admin.employees.filter(notAdmin); S.adminDirty = false; }
     if (!$('#abox') || S.tab !== 'admin') return; // 已切換到別的分頁
-    ({ emp: aEmp, sch: aSch, loc: aLoc, role: aRole, set: aSet, pl: aPl })[S.adminTab]();
+    ({ emp: aEmp, sch: aSch, loc: aLoc, role: aRole, set: aSet, pl: aPl, backup: aBackup })[S.adminTab]();
   } catch(e) { const ab = $('#abox'); if (ab) ab.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
 }
 async function reloadAdmin(){
@@ -912,6 +913,96 @@ function aPl(){
       </tbody></table></div></div>`;
   });
   $('#p_q').click();
+}
+
+function aBackup(){
+  const stamp = () => { const p = twParts(nowTW()); return `${p.year-1911}-${p.month}-${p.day}_${p.hour}${p.minute}`; };
+  $('#abox').innerHTML = `<div class="card"><h2>💾 匯出備份檔</h2>
+    <p class="muted">把目前所有資料（員工、班表、分組、地點、身分權限、設定、打卡紀錄、申請單、超時確認單）存成一個備份檔，下載到這台電腦。建議每月匯出一次，並妥善保管（檔案含員工帳號資料）。</p>
+    <button class="btn block ok" id="bk_ex">⬇ 匯出備份檔</button></div>
+    <div class="card"><h2>📂 匯入備份檔</h2>
+    <div class="alert y">匯入會用備份檔的內容<b>覆蓋</b>目前的資料（員工、打卡紀錄等全部換成備份當時的樣子），帳號密碼也會恢復成備份當時的密碼。</div>
+    <label class="f">選擇備份檔（.json）<input type="file" id="bk_file" accept=".json,application/json" style="border:1px dashed #94a3b8;border-radius:10px;padding:10px;width:100%"></label>
+    <div id="bk_info" class="muted" style="margin:-4px 0 10px"></div>
+    <label class="chk" style="margin:0 0 8px"><input type="checkbox" id="bk_before" checked><b>匯入前先自動備份目前的試算表（建議）</b></label>
+    <div class="row"><label class="f">admin 密碼<input type="password" id="bk_pw" autocomplete="current-password"></label>
+    <label class="f">請輸入「匯入」兩個字確認<input type="text" id="bk_cf" placeholder="匯入"></label></div>
+    <button class="btn block warn" id="bk_im">匯入備份檔</button>
+    <div id="bk_msg" style="margin-top:12px">${S.importMsg || ''}</div></div>
+    <div id="rsbox"></div>`;
+  S.importMsg = '';
+  let data = null;
+  $('#bk_ex').onclick = ev => busy(ev.target, async () => {
+    const j = await api('exportBackup');
+    const blob = new Blob([JSON.stringify(j.backup, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `打卡系統備份_${stamp()}.json`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    const n = Object.values(j.backup.sheets).reduce((t, x) => t + x.length, 0);
+    toast(`已匯出備份檔（共 ${n} 筆資料）`);
+  });
+  $('#bk_file').onchange = () => {
+    data = null; const f = $('#bk_file').files[0], info = $('#bk_info'); info.textContent = '';
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try {
+        const b = JSON.parse(rd.result);
+        if (b.app !== 'punch-system' || !b.sheets) throw 0;
+        data = b;
+        const c = k => (b.sheets[k] || []).length;
+        info.innerHTML = `✔ 備份時間：${roc(String(b.exportedAt||'').slice(0,10))}${esc(String(b.exportedAt||'').slice(10))}<br>員工 ${c('員工')}（含 admin）・打卡紀錄 ${c('打卡紀錄')}・申請單 ${c('申請單')}・地點 ${c('地點')}・分組 ${c('分組')}`;
+      } catch(e) { info.innerHTML = '<span style="color:var(--bad)">⚠️ 這不是打卡系統的備份檔，請重新選擇</span>'; }
+    };
+    rd.readAsText(f, 'utf-8');
+  };
+  $('#bk_im').onclick = ev => {
+    if (!data) return toast('請先選擇正確的備份檔', true);
+    if (!confirm('最後確認：要用這個備份檔覆蓋目前所有資料嗎？')) return;
+    busy(ev.target, async () => {
+      const j = await api('importBackup', { backup: data, backup_before: $('#bk_before').checked, password: $('#bk_pw').value, confirmText: $('#bk_cf').value.trim() });
+      S.importMsg = `<div class="alert b" style="display:block">✔ 備份檔已匯入（備份時間 ${esc(rocTxt(String(data.exportedAt||'')))}）<br>${j.done.map(esc).join('、')}${j.backupUrl ? `<br>匯入前的資料備份：<a href="${esc(j.backupUrl)}" target="_blank" rel="noopener">開啟備份試算表</a>` : ''}<br>如果 admin 密碼不一樣了，請登出後用備份當時的密碼登入。</div>`;
+      S.adminDirty = true; S.report = null; S.empGroup = ''; S.tab = 'admin'; S.adminTab = 'backup';
+      await loadHome();
+    });
+  };
+  aReset();
+}
+function aReset(){
+  const items = [
+    ['records', '出勤資料', '所有打卡紀錄、請假／加班／補打卡申請、超時確認單'],
+    ['employees', '員工帳號與班表', '刪除所有員工（admin 保留）與班表設定'],
+    ['groups', '分組', '刪除所有分組，員工改為「未分組」'],
+    ['locations', '打卡地點', '刪除所有打卡地點'],
+    ['roles', '身分權限', '恢復成最高權限者、主管、稽核人員、使用者四種；自訂身分的員工改為「使用者」'],
+    ['settings', '系統設定', '公司名稱、打卡開放／關閉時間、遲到寬限、超時判定恢復預設值'],
+    ['adminPassword', 'admin 密碼', '把 admin 密碼改回 1234']
+  ];
+  $('#rsbox').innerHTML = `<div class="card" style="border:2px solid #fecaca">
+    <h2>⚠️ 系統重置<span class="sp"></span><button class="btn sm ghost" id="rs_all">全部勾選</button></h2>
+    <div class="alert r">重置後資料會被刪除、無法復原。建議保留「重置前自動備份」，系統會先在你的 Google 雲端硬碟複製一份試算表。</div>
+    <p style="font-weight:700;margin:6px 0">要恢復成預設值的項目</p>
+    ${items.map(([k,t,d]) => `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><label class="chk" style="margin:0"><input type="checkbox" class="rs_it" value="${k}"><b>${t}</b></label><div class="muted" style="margin-left:28px">${d}</div></div>`).join('')}
+    <label class="chk" style="margin:14px 0 6px"><input type="checkbox" id="rs_bk" checked><b>重置前自動備份試算表（建議）</b></label>
+    <div class="row" style="margin-top:8px"><label class="f">admin 密碼<input type="password" id="rs_pw" autocomplete="current-password"></label>
+    <label class="f">請輸入「重置」兩個字確認<input type="text" id="rs_cf" placeholder="重置"></label></div>
+    <button class="btn block bad" id="rs_go">執行系統重置</button>
+    <div id="rs_msg" style="margin-top:12px">${S.resetMsg || ''}</div></div>`;
+  S.resetMsg = '';
+  $('#rs_all').onclick = () => document.querySelectorAll('.rs_it').forEach(c => c.checked = true);
+  $('#rs_go').onclick = ev => {
+    const its = [...document.querySelectorAll('.rs_it:checked')].map(c => c.value);
+    if (!its.length) return toast('請至少勾選一個要重置的項目', true);
+    const names = its.map(k => items.find(x => x[0] === k)[1]).join('、');
+    if (!confirm('最後確認：要把「' + names + '」恢復成預設值嗎？\n刪除後無法復原。')) return;
+    busy(ev.target, async () => {
+      const j = await api('systemReset', { items: its, backup: $('#rs_bk').checked, password: $('#rs_pw').value, confirmText: $('#rs_cf').value.trim() });
+      S.adminDirty = true; S.report = null; S.empGroup = '';
+      S.resetMsg = `<div class="alert b" style="display:block">✔ ${esc(j.msg)}：${j.done.map(esc).join('、')}${j.backupUrl ? `<br>備份檔：<a href="${esc(j.backupUrl)}" target="_blank" rel="noopener">開啟重置前的備份試算表</a>` : ''}</div>`;
+      S.tab = 'admin'; S.adminTab = 'backup';
+      await loadHome();
+    });
+  };
 }
 
 /* ================= 我的 ================= */
