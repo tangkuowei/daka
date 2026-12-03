@@ -96,6 +96,11 @@ td.wrap{white-space:normal;min-width:160px}
 .stat div{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:10px}
 .stat b{display:block;font-size:22px}
 .stat span{font-size:13px;color:var(--sub)}
+.gchips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.gchips button{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:7px 14px;font-size:14px;cursor:pointer}
+.gchips button.on{background:var(--pri2);border-color:var(--pri2);color:#fff;font-weight:700}
+.movebar{display:none;align-items:center;gap:8px;flex-wrap:wrap;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:8px 12px;margin-bottom:12px;font-size:15px}
+.movebar.on{display:flex}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
 .chips button{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:5px 12px;font-size:14px;cursor:pointer}
 @media print{
@@ -456,6 +461,7 @@ function viewReport(){
   const all = can('viewAll');
   $('#main').innerHTML = `<div class="card noprint"><h2>出勤月報</h2>
     <div class="row"><label class="f">月份<input type="month" id="mo" value="${monthStr().replace('/', '-')}"></label>
+    ${all && (S.home.groups||[]).length ? `<label class="f">分組<select id="eg"><option value="">全部分組</option>${S.home.groups.map(g => `<option ${g===S.repGroup?'selected':''}>${esc(g)}</option>`).join('')}<option value="__none__" ${S.repGroup==='__none__'?'selected':''}>未分組</option></select></label>` : ''}
     ${all ? `<label class="f">員工<select id="em"><option value="">全部員工</option></select></label>` : ''}
     <div style="flex:0 0 auto;margin-bottom:10px"><button class="btn" id="q">查詢</button></div></div>
     <label class="chk"><input type="checkbox" id="ob" ${S.onlyBad ? 'checked' : ''}> 明細只顯示異常</label></div>
@@ -464,15 +470,20 @@ function viewReport(){
   $('#ob').onchange = () => { S.onlyBad = $('#ob').checked; if (S.report) renderReport(); };
   $('#q').onclick = e => busy(e.target, async () => {
     const v = $('#mo').value; if (!v) throw new Error('請選擇月份');
-    S.report = await api('report', { month: v.replace('-', '/'), account: all ? $('#em').value : '' });
+    S.report = await api('report', { month: v.replace('-', '/'), account: all ? $('#em').value : '', group: all && $('#eg') ? $('#eg').value : '' });
     renderReport();
   });
   if (S.report) renderReport(); else $('#q').click();
 }
 function loadEmpOptions(){
   const sel = $('#em'); if (!sel) return;
-  sel.innerHTML = '<option value="">全部員工</option>' + (S.home.employees || []).map(s => `<option value="${esc(s.帳號)}" ${s.帳號===S.repEmp?'selected':''}>${esc(s.姓名)}（${esc(s.帳號)}）</option>`).join('');
+  const g = $('#eg') ? $('#eg').value : '';
+  S.repGroup = g;
+  const list = (S.home.employees || []).filter(e => !g || (g === '__none__' ? !e.分組 : e.分組 === g));
+  if (!list.some(e => e.帳號 === S.repEmp)) S.repEmp = '';
+  sel.innerHTML = `<option value="">${g ? '這個分組全部員工' : '全部員工'}</option>` + list.map(s => `<option value="${esc(s.帳號)}" ${s.帳號===S.repEmp?'selected':''}>${esc(s.姓名)}（${esc(s.帳號)}）</option>`).join('');
   sel.onchange = () => S.repEmp = sel.value;
+  if ($('#eg')) $('#eg').onchange = loadEmpOptions;
 }
 function renderReport(){
   const r = S.report, box = $('#rep'); if (!box) return;
@@ -529,7 +540,10 @@ async function viewAdmin(){
     ({ emp: aEmp, sch: aSch, loc: aLoc, role: aRole, set: aSet, pl: aPl })[S.adminTab]();
   } catch(e) { const ab = $('#abox'); if (ab) ab.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
 }
-async function reloadAdmin(){ S.adminDirty = true; S.empList = null; await viewAdmin(); }
+async function reloadAdmin(){
+  S.adminDirty = true; await viewAdmin();
+  api('home').then(j => { S.home.employees = j.employees; S.home.groups = j.groups; }).catch(() => {});
+}
 function locName(ids){
   if (ids === '全部') return '全部地點';
   if (!ids) return '<span style="color:var(--bad)">未設定</span>';
@@ -538,17 +552,72 @@ function locName(ids){
 function daysTxt(s){ const d = String(s || '').split(',').filter(x => x !== ''); return d.length ? d.sort().map(x => WD[x]).join('') : '無'; }
 
 function aEmp(){
-  const A = S.admin;
-  $('#abox').innerHTML = `<div class="card"><h2>員工帳號（${A.employees.length}）<span class="sp"></span><button class="btn sm" id="add">＋ 新增員工</button></h2>
-    <div class="tw"><table><thead><tr><th>姓名</th><th>帳號</th><th>身分</th><th>狀態</th><th>上班日</th><th>預設班</th><th>可打卡地點</th><th></th></tr></thead><tbody>
-    ${A.employees.map(e => `<tr><td>${esc(e.姓名)}</td><td>${esc(e.帳號)}</td><td>${esc(e.身分)}</td><td>${e.狀態==='離職'?'<span class="pill s">離職</span>':'<span class="pill g">在職</span>'}</td><td>${daysTxt(e.上班日)}</td><td>${esc(e.預設上班)}${e.預設上班?'–':''}${esc(e.預設下班)}</td><td class="wrap">${locName(e.可打卡地點)}</td><td><button class="btn sm ghost" data-e="${esc(e.帳號)}">編輯</button></td></tr>`).join('')}
+  const A = S.admin, groups = A.groups || [];
+  const cnt = g => A.employees.filter(e => g === '' ? true : g === '__none__' ? !e.分組 : e.分組 === g).length;
+  if (S.empGroup === undefined || (S.empGroup !== '' && S.empGroup !== '__none__' && !groups.some(g => g.名稱 === S.empGroup))) S.empGroup = '';
+  if (!S.empSel) S.empSel = new Set();
+  const list = A.employees.filter(e => S.empGroup === '' ? true : S.empGroup === '__none__' ? !e.分組 : e.分組 === S.empGroup);
+  [...S.empSel].forEach(a => { if (!list.some(e => e.帳號 === a)) S.empSel.delete(a); });
+  const chip = (v, t) => `<button data-g="${esc(v)}" class="${S.empGroup === v ? 'on' : ''}">${esc(t)}（${cnt(v)}）</button>`;
+  const grpOpts = sel => `<option value="">未分組</option>` + groups.map(g => `<option value="${esc(g.名稱)}" ${g.名稱===sel?'selected':''}>${esc(g.名稱)}</option>`).join('');
+  $('#abox').innerHTML = `<div class="card"><h2>員工帳號（${A.employees.length}）<span class="sp"></span><button class="btn sm ghost" id="mg">🗂 管理分組</button><button class="btn sm" id="add">＋ 新增員工</button></h2>
+    <div class="gchips">${chip('', '全部')}${groups.map(g => chip(g.名稱, g.名稱)).join('')}${chip('__none__', '未分組')}</div>
+    <div class="movebar" id="mvbar">已勾選 <b id="selN">0</b> 人，移到
+      <select id="mvto" style="width:auto;min-width:140px">${grpOpts('')}</select>
+      <button class="btn sm" id="mvgo">移動</button><button class="btn sm ghost" id="mvclr">取消勾選</button></div>
+    <div class="tw"><table><thead><tr><th style="width:36px"><input type="checkbox" id="selAll" style="width:18px;height:18px"></th><th>姓名</th><th>帳號</th><th>分組</th><th>身分</th><th>狀態</th><th>上班日</th><th>預設班</th><th>可打卡地點</th><th></th></tr></thead><tbody>
+    ${list.map(e => `<tr><td><input type="checkbox" class="esel" value="${esc(e.帳號)}" ${S.empSel.has(e.帳號)?'checked':''} style="width:18px;height:18px"></td><td>${esc(e.姓名)}</td><td>${esc(e.帳號)}</td><td>${e.分組 ? `<span class="pill">${esc(e.分組)}</span>` : '<span class="muted">未分組</span>'}</td><td>${esc(e.身分)}</td><td>${e.狀態==='離職'?'<span class="pill s">離職</span>':'<span class="pill g">在職</span>'}</td><td>${daysTxt(e.上班日)}</td><td>${esc(e.預設上班)}${e.預設上班?'–':''}${esc(e.預設下班)}</td><td class="wrap">${locName(e.可打卡地點)}</td><td><button class="btn sm ghost" data-e="${esc(e.帳號)}">編輯</button></td></tr>`).join('') || '<tr><td colspan="10" class="muted">這個分組還沒有員工</td></tr>'}
     </tbody></table></div></div>`;
+  const upd = () => {
+    $('#selN').textContent = S.empSel.size;
+    $('#mvbar').classList.toggle('on', S.empSel.size > 0);
+    const boxes = [...document.querySelectorAll('.esel')];
+    $('#selAll').checked = boxes.length > 0 && boxes.every(b => b.checked);
+  };
+  // 點分組只會切換到該分組；再點同一個不會取消
+  document.querySelectorAll('.gchips button').forEach(b => b.onclick = () => { if (S.empGroup !== b.dataset.g) { S.empGroup = b.dataset.g; S.empSel.clear(); aEmp(); } });
+  document.querySelectorAll('.esel').forEach(c => c.onchange = () => { c.checked ? S.empSel.add(c.value) : S.empSel.delete(c.value); upd(); });
+  $('#selAll').onchange = () => { document.querySelectorAll('.esel').forEach(c => { c.checked = $('#selAll').checked; c.checked ? S.empSel.add(c.value) : S.empSel.delete(c.value); }); upd(); };
+  $('#mvclr').onclick = () => { S.empSel.clear(); document.querySelectorAll('.esel').forEach(c => c.checked = false); upd(); };
+  $('#mvgo').onclick = ev => busy(ev.target, async () => {
+    if (!S.empSel.size) throw new Error('請先勾選要移動的員工');
+    const j = await api('moveEmployees', { accounts: [...S.empSel], group: $('#mvto').value });
+    S.empSel.clear(); toast(j.msg); reloadAdmin();
+  });
+  $('#mg').onclick = groupManager;
   $('#add').onclick = () => empForm(null);
   document.querySelectorAll('[data-e]').forEach(b => b.onclick = () => empForm(A.employees.find(e => e.帳號 === b.dataset.e)));
+  upd();
+}
+function groupManager(){
+  const A = S.admin, groups = A.groups || [];
+  openModal(`<h3>🗂 管理分組（部門／案場）</h3>
+    <p class="muted">分組名稱自己取，例如「總公司」「銳揚新樂章」「保全組」。改名時，組內員工會一起跟著改。</p>
+    <div class="list">${groups.length ? groups.map((g,i) => `<div class="it"><div class="m"><b>${esc(g.名稱)}</b><div>${A.employees.filter(e => e.分組 === g.名稱).length} 人${g.備註 ? '・' + esc(g.備註) : ''}</div></div>
+      <button class="btn sm ghost" data-ge="${i}">改名</button><button class="btn sm bad" data-gd="${i}">刪除</button></div>`).join('') : '<p class="muted">還沒有分組，先在下面新增一個。</p>'}</div>
+    <div style="border-top:1px solid var(--line);margin-top:10px;padding-top:12px">
+    <p style="margin:0 0 6px;font-weight:700" id="gtitle">新增分組</p>
+    <div class="row"><label class="f">分組名稱<input type="text" id="g_n" placeholder="例如：銳揚新樂章"></label><label class="f">備註（可不填）<input type="text" id="g_note" placeholder="例如：外派案場"></label></div></div>
+    <div class="mact"><button class="btn ghost" onclick="closeModal()">關閉</button><button class="btn" id="g_save">新增</button></div>`);
+  let editing = null;
+  document.querySelectorAll('[data-ge]').forEach(b => b.onclick = () => {
+    editing = groups[b.dataset.ge]; $('#g_n').value = editing.名稱; $('#g_note').value = editing.備註 || '';
+    $('#gtitle').textContent = '修改分組：' + editing.名稱; $('#g_save').textContent = '儲存修改'; $('#g_n').focus();
+  });
+  document.querySelectorAll('[data-gd]').forEach(b => b.onclick = () => {
+    const g = groups[b.dataset.gd], n = A.employees.filter(e => e.分組 === g.名稱).length;
+    if (!confirm(`確定刪除分組「${g.名稱}」？` + (n ? `\n組內 ${n} 位員工會改成「未分組」，員工資料不會被刪除。` : ''))) return;
+    busy(b, async () => { const j = await api('deleteGroup', { name: g.名稱 }); toast(j.msg); await reloadAdmin(); groupManager(); });
+  });
+  $('#g_save').onclick = ev => busy(ev.target, async () => {
+    const j = await api('saveGroup', { name: $('#g_n').value, note: $('#g_note').value, original: editing ? editing.名稱 : '' });
+    if (editing && S.empGroup === editing.名稱) S.empGroup = $('#g_n').value.trim();
+    toast(j.msg); await reloadAdmin(); groupManager();
+  });
 }
 function empForm(e){
   const A = S.admin, isNew = !e;
-  e = e || { 帳號: '', 姓名: '', 身分: '使用者', 狀態: '在職', 上班日: '1,2,3,4,5', 預設上班: '08:00', 預設下班: '17:00', 可打卡地點: '', 到職日: '' };
+  e = e || { 分組: (S.empGroup && S.empGroup !== '__none__') ? S.empGroup : '', 帳號: '', 姓名: '', 身分: '使用者', 狀態: '在職', 上班日: '1,2,3,4,5', 預設上班: '08:00', 預設下班: '17:00', 可打卡地點: '', 到職日: '' };
   const isAdminAcc = e.帳號 === A.adminAccount;
   const days = String(e.上班日 || '').split(',');
   const locIds = (e.可打卡地點 || '').split(',');
@@ -559,7 +628,8 @@ function empForm(e){
     <div class="row"><label class="f">身分<select id="e_role" ${isAdminAcc ? 'disabled' : ''}>${roles.map(r => `<option ${r.身分===e.身分?'selected':''}>${esc(r.身分)}</option>`).join('')}</select></label>
     <label class="f">狀態<select id="e_st" ${isAdminAcc ? 'disabled' : ''}><option ${e.狀態!=='離職'?'selected':''}>在職</option><option ${e.狀態==='離職'?'selected':''}>離職</option></select></label></div>
     <label class="f">${isNew ? '密碼' : '重設密碼（不改請留空）'}<input type="text" id="e_pw" autocomplete="off" placeholder="至少 4 個字"></label>
-    <label class="f">到職日<input type="date" id="e_on" value="${esc((e.到職日||'').replace(/\//g,'-'))}"></label>
+    <div class="row"><label class="f">分組（部門／案場）<select id="e_grp"><option value="">未分組</option>${(A.groups||[]).map(g => `<option ${g.名稱===e.分組?'selected':''}>${esc(g.名稱)}</option>`).join('')}</select></label>
+    <label class="f">到職日<input type="date" id="e_on" value="${esc((e.到職日||'').replace(/\//g,'-'))}"></label></div>
     <p style="margin:6px 0 4px;font-weight:700">預設上班日與時間（班表沒有另外設定時使用）</p>
     <div>${[1,2,3,4,5,6,0].map(d => `<label class="chk"><input type="checkbox" class="e_day" value="${d}" ${days.includes(String(d))?'checked':''}>${WD[d]}</label>`).join('')}</div>
     <div class="row"><label class="f">上班<input type="time" id="e_in" value="${esc(e.預設上班)}"></label><label class="f">下班<input type="time" id="e_out" value="${esc(e.預設下班)}"></label></div>
@@ -573,7 +643,7 @@ function empForm(e){
   $('#e_save').onclick = ev => busy(ev.target, async () => {
     const emp = {
       帳號: $('#e_acc').value.trim(), 姓名: $('#e_name').value.trim(), 身分: $('#e_role').value, 狀態: $('#e_st').value, 密碼: $('#e_pw').value,
-      到職日: $('#e_on').value, 上班日: [...document.querySelectorAll('.e_day:checked')].map(c => c.value).join(','),
+      到職日: $('#e_on').value, 分組: $('#e_grp').value, 上班日: [...document.querySelectorAll('.e_day:checked')].map(c => c.value).join(','),
       預設上班: $('#e_in').value, 預設下班: $('#e_out').value,
       可打卡地點: $('#e_all').checked ? '全部' : [...document.querySelectorAll('.e_loc:checked')].map(c => c.value).join(',')
     };
@@ -587,7 +657,7 @@ function aSch(){
   const emps = A.employees.filter(e => e.狀態 !== '離職');
   $('#abox').innerHTML = `<div class="card"><h2>班表設定</h2>
     <p class="muted">每位員工會自動套用「預設上班日與時間」。某幾天要換班、改時間或排休，在這裡設定即可。</p>
-    <div class="row"><label class="f">員工<select id="s_emp">${emps.map(e => `<option value="${esc(e.帳號)}" ${e.帳號===S.schEmp?'selected':''}>${esc(e.姓名)}（${esc(e.帳號)}）</option>`).join('')}</select></label>
+    <div class="row"><label class="f">員工<select id="s_emp">${emps.slice().sort((a,b) => (a.分組||'～').localeCompare(b.分組||'～')).map(e => `<option value="${esc(e.帳號)}" ${e.帳號===S.schEmp?'selected':''}>${e.分組 ? '【' + esc(e.分組) + '】' : ''}${esc(e.姓名)}（${esc(e.帳號)}）</option>`).join('')}</select></label>
     <label class="f">月份<input type="month" id="s_mo" value="${(S.schMonth || monthStr()).replace('/', '-')}"></label>
     <div style="flex:0 0 auto;margin-bottom:10px"><button class="btn" id="s_load">載入</button></div></div></div>
     <div id="s_box"></div>`;
