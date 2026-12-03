@@ -710,14 +710,30 @@ function viewMine(){
     <label class="f">目前密碼<input type="password" id="o" autocomplete="current-password"></label>
     <label class="f">新密碼（至少 4 個字）<input type="password" id="n1" autocomplete="new-password"></label>
     <label class="f">再輸入一次新密碼<input type="password" id="n2" autocomplete="new-password"></label>
-    <button class="btn block" id="cp">修改密碼</button></div>
+    <label class="chk" style="margin-bottom:10px"><input type="checkbox" id="showpw"> 顯示密碼</label>
+    <button class="btn block" id="cp">修改密碼</button>
+    <div id="cpmsg" style="margin-top:10px"></div></div>
     <div class="card"><button class="btn block bad" onclick="if(confirm('確定登出？'))logout()">登出</button>
     ${API_URL ? '' : '<p class="muted" style="text-align:center;margin:12px 0 0"><a href="#" id="chg">變更系統網址</a></p>'}</div>`;
-  $('#cp').onclick = ev => busy(ev.target, async () => {
-    if ($('#n1').value !== $('#n2').value) throw new Error('兩次輸入的新密碼不一樣');
-    const j = await api('changePassword', { oldPassword: $('#o').value, newPassword: $('#n1').value });
-    toast(j.msg); $('#o').value = $('#n1').value = $('#n2').value = ''; loadHome();
-  });
+  $('#showpw').onchange = () => ['#o','#n1','#n2'].forEach(s => $(s).type = $('#showpw').checked ? 'text' : 'password');
+  $('#cp').onclick = async ev => {
+    const btn = ev.target, msg = $('#cpmsg');
+    const show = (t, good) => msg.innerHTML = `<div class="alert ${good ? 'b' : 'r'}" style="margin:0">${good ? '✔' : '⚠️'} ${esc(t)}</div>`;
+    msg.innerHTML = '';
+    const o = $('#o').value, n1 = $('#n1').value, n2 = $('#n2').value;
+    if (!o) return show('請輸入目前密碼');
+    if (n1.length < 4) return show('新密碼至少要 4 個字');
+    if (n1 !== n2) return show('兩次輸入的新密碼不一樣');
+    if (n1 === o) return show('新密碼不能和目前密碼一樣');
+    btn.disabled = true; btn.textContent = '處理中…';
+    try {
+      const j = await api('changePassword', { oldPassword: o, newPassword: n1 });
+      $('#o').value = $('#n1').value = $('#n2').value = '';
+      show(j.msg + '，下次登入請用新密碼', true);
+      S.home.mustChangePassword = false;
+    } catch(e) { show(e.message); }
+    finally { btn.disabled = false; btn.textContent = '修改密碼'; }
+  };
   const c = $('#chg'); if (c) c.onclick = e => { e.preventDefault(); if (confirm('變更網址會登出，確定嗎？')) { store.del('pc_api'); logout(true); viewSetup(); } };
 }
 
