@@ -600,20 +600,53 @@ function aSch(){
 }
 function renderSch(list){
   if (!$('#s_box')) return;
-  $('#s_box').innerHTML = `<div class="card"><h2>${rocMonth(S.schMonth)} 班表<span class="sp"></span><button class="btn sm ghost" id="s_reset">全部恢復預設</button><button class="btn sm" id="s_save">儲存班表</button></h2>
-    <div class="tw"><table><thead><tr><th>日期</th><th>星期</th><th>預設</th><th>這天</th><th>上班</th><th>下班</th><th>備註</th></tr></thead><tbody>
-    ${list.map((d,i) => `<tr data-i="${i}" style="${d.weekday===0||d.weekday===6?'background:#f8fafc':''}"><td>${roc(d.date)}</td><td>${WD[d.weekday]}</td><td>${esc(d.defaultText)}</td>
-      <td><select class="s_mode" style="min-width:110px"><option value="default" ${d.mode==='default'?'selected':''}>照預設</option><option value="custom" ${d.mode==='custom'?'selected':''}>自訂時間</option><option value="off" ${d.mode==='off'?'selected':''}>休假</option></select></td>
-      <td><input type="time" class="s_in" value="${esc(d.start)}"></td><td><input type="time" class="s_out" value="${esc(d.end)}"></td><td><input type="text" class="s_note" value="${esc(d.note)}" style="min-width:120px"></td></tr>`).join('')}
-    </tbody></table></div></div>`;
-  const sync = tr => { const m = tr.querySelector('.s_mode').value; tr.querySelectorAll('.s_in,.s_out').forEach(x => x.disabled = m !== 'custom'); };
-  document.querySelectorAll('#s_box tr[data-i]').forEach(tr => { sync(tr); tr.querySelector('.s_mode').onchange = () => sync(tr); });
-  $('#s_reset').onclick = () => document.querySelectorAll('#s_box tr[data-i]').forEach(tr => { tr.querySelector('.s_mode').value = 'default'; sync(tr); });
-  $('#s_save').onclick = ev => busy(ev.target, async () => {
-    const days = [...document.querySelectorAll('#s_box tr[data-i]')].map(tr => ({ date: list[tr.dataset.i].date, mode: tr.querySelector('.s_mode').value, start: tr.querySelector('.s_in').value, end: tr.querySelector('.s_out').value, note: tr.querySelector('.s_note').value }));
-    const j = await api('saveSchedule', { account: S.schEmp, month: S.schMonth, days });
-    toast(j.msg);
+  // 每一列：預設時間、目前模式、自訂時間（切換模式時保留自訂的時間）
+  const rows = list.map(d => {
+    const m = /^(\d{2}:\d{2})-(\d{2}:\d{2})$/.exec(d.defaultText || '');
+    const def = m ? { start: m[1], end: m[2] } : null;
+    return { d, def, mode: d.mode, note: d.note || '',
+      cs: d.mode === 'custom' ? d.start : (def ? def.start : '08:00'),
+      ce: d.mode === 'custom' ? d.end : (def ? def.end : '17:00') };
   });
+  const timeCells = (r, i) => {
+    if (r.mode === 'custom') return `<td><input type="time" class="s_in" data-i="${i}" value="${esc(r.cs)}"></td><td><input type="time" class="s_out" data-i="${i}" value="${esc(r.ce)}"></td>`;
+    if (r.mode === 'off') return `<td colspan="2"><span class="pill r">休假</span></td>`;
+    if (!r.def) return `<td colspan="2"><span class="pill s">休（預設）</span></td>`;
+    return `<td><b>${r.def.start}</b> <span class="muted">預設</span></td><td><b>${r.def.end}</b> <span class="muted">預設</span></td>`;
+  };
+  const rowHtml = (r, i) => `<td>${roc(r.d.date)}</td><td>${WD[r.d.weekday]}</td><td>${esc(r.d.defaultText)}</td>
+    <td><select class="s_mode" data-i="${i}" style="min-width:110px"><option value="default" ${r.mode==='default'?'selected':''}>照預設</option><option value="custom" ${r.mode==='custom'?'selected':''}>自訂時間</option><option value="off" ${r.mode==='off'?'selected':''}>休假</option></select></td>
+    ${timeCells(r, i)}<td><input type="text" class="s_note" data-i="${i}" value="${esc(r.note)}" style="min-width:120px"></td>`;
+  const rowStyle = r => r.mode !== 'default' ? 'background:#fef9c3' : (r.d.weekday === 0 || r.d.weekday === 6 ? 'background:#f8fafc' : '');
+  $('#s_box').innerHTML = `<div class="card"><h2>${rocMonth(S.schMonth)} 班表<span class="sp"></span><button class="btn sm ghost" id="s_reset">全部恢復預設</button><button class="btn sm" id="s_save">儲存班表</button></h2>
+    <p class="muted" style="margin-top:-4px">黃色底＝這天跟預設不一樣（自訂時間或休假）。改完記得按「儲存班表」。</p>
+    <div class="tw"><table><thead><tr><th>日期</th><th>星期</th><th>預設</th><th>這天</th><th>上班</th><th>下班</th><th>備註</th></tr></thead><tbody>
+    ${rows.map((r,i) => `<tr data-i="${i}" style="${rowStyle(r)}">${rowHtml(r,i)}</tr>`).join('')}
+    </tbody></table></div></div>`;
+  const bind = tr => {
+    const i = +tr.dataset.i, r = rows[i];
+    tr.querySelector('.s_mode').onchange = e => { r.mode = e.target.value; redraw(tr); };
+    tr.querySelector('.s_note').oninput = e => r.note = e.target.value;
+    const a = tr.querySelector('.s_in'), b = tr.querySelector('.s_out');
+    if (a) a.onchange = () => r.cs = a.value;
+    if (b) b.onchange = () => r.ce = b.value;
+  };
+  const redraw = tr => { const i = +tr.dataset.i; tr.innerHTML = rowHtml(rows[i], i); tr.style.cssText = rowStyle(rows[i]); bind(tr); };
+  document.querySelectorAll('#s_box tr[data-i]').forEach(bind);
+  const save = async () => {
+    const days = rows.map(r => ({ date: r.d.date, mode: r.mode, start: r.cs, end: r.ce, note: r.note }));
+    return api('saveSchedule', { account: S.schEmp, month: S.schMonth, days });
+  };
+  $('#s_reset').onclick = ev => {
+    if (!confirm('要把這個月全部恢復成預設班表並立即儲存嗎？（自訂時間、休假、備註都會清掉）')) return;
+    busy(ev.target, async () => {
+      rows.forEach(r => { r.mode = 'default'; r.note = ''; });
+      document.querySelectorAll('#s_box tr[data-i]').forEach(redraw);
+      await save();
+      toast('已全部恢復成預設班表並儲存');
+    });
+  };
+  $('#s_save').onclick = ev => busy(ev.target, async () => { const j = await save(); toast(j.msg); });
 }
 
 function aLoc(){
