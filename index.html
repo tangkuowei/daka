@@ -245,6 +245,8 @@ async function loadHome(first){
   try {
     const j = await api('home');
     S.home = j; S.offset = j.serverTime - Date.now();
+    if (!S.rmTimer) S.rmTimer = setInterval(checkRemind, 20000);
+    setTimeout(checkRemind, 1500);
     document.title = j.settings['公司名稱'] + '｜上班打卡';
     renderShell();
     if (first && j.mustChangePassword) { S.tab = 'mine'; renderShell(); toast('請先修改 admin 的預設密碼', true); }
@@ -344,7 +346,48 @@ function getPos(){
       e => rej(new Error(e.code === 1 ? '定位權限被拒絕，請到瀏覽器設定允許「位置」' : '抓不到定位，請稍後再試')), { enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 });
   });
 }
-function doPunch(type, btn){
+/* ---- 打卡前確認（遲到／早退／非上班日） ---- */
+function twDate(ds, hm){ const [y,m,d] = ds.split('/'); return new Date(`${y}-${m}-${d}T${hm}:00+08:00`); }
+function hhmm(d){ const p = twParts(d); return p.hour + ':' + p.minute; }
+function shiftsAbs(){
+  return (S.home.shifts || []).map(s => {
+    const st = twDate(s.date, s.start); let en = twDate(s.date, s.end);
+    if (en <= st) en = new Date(en.getTime() + 864e5);
+    return Object.assign({}, s, { st, en });
+  });
+}
+function punchWarning(type){
+  const h = S.home, now = nowTW(), set = h.settings;
+  const open = +set['提前開放分鐘'] || 0, grace = +set['遲到寬限分鐘'] || 0;
+  const sh = shiftsAbs();
+  const offDay = { title: '📅 今天不是上班日', msg: '今天不是你的排班日，打卡會記錄為「非排班日」出勤。\n確定要打卡嗎？' };
+  if (type === 'in') {
+    const c = sh.find(s => now >= s.st - open * 6e4 && now <= s.en);
+    if (c) {
+      const late = Math.floor((now - c.st) / 6e4);
+      return late > grace ? { title: '⚠️ 遲到提醒', msg: `表定上班時間是 ${c.start}，現在打卡會記錄為「遲到 ${late} 分鐘」。\n確定要打上班卡嗎？` } : null;
+    }
+    return sh.some(s => s.date === h.today) ? null : offDay;
+  }
+  const c = sh.find(s => now >= s.st && now <= s.en.getTime() + 6 * 3600e3);
+  if (c) {
+    if (now < c.en) return { title: '⚠️ 早退提醒', msg: `表定下班時間是 ${c.end}，現在打卡會記錄為「早退 ${Math.ceil((c.en - now) / 6e4)} 分鐘」。\n確定要打下班卡嗎？` };
+    return null;
+  }
+  return sh.some(s => s.date === h.today) ? null : offDay;
+}
+function ask(title, msg, okText){
+  return new Promise(res => {
+    openModal(`<h3>${esc(title)}</h3><p style="white-space:pre-line;line-height:1.7;font-size:16px">${esc(msg)}</p>
+      <div class="mact"><button class="btn ghost" id="ask_no">取消，先不打卡</button><button class="btn warn" id="ask_ok">${esc(okText)}</button></div>`);
+    $('#ask_no').onclick = () => { closeModal(); res(false); };
+    $('#ask_ok').onclick = () => { closeModal(); res(true); };
+  });
+}
+async function doPunch(type, btn){
+  if ('Notification' in window && Notification.permission === 'default') { try { Notification.requestPermission(); } catch(e) {} }
+  const w = punchWarning(type);
+  if (w && !(await ask(w.title, w.msg, type === 'in' ? '確定打上班卡' : '確定打下班卡'))) return;
   busy(btn, async () => {
     const g = await getPos();
     const j = await api('punch', { type, lat: g.lat, lng: g.lng, acc: g.acc });
@@ -378,6 +421,45 @@ function openOT(o){
     const j = await api('fillOvertime', { id: o.編號, reason, note: $('#otn').value });
     closeModal(); toast(j.msg); loadHome();
   });
+}
+
+/* ---- 打卡提醒（網頁開著時才會提醒） ---- */
+const REMIND_MIN = 5;
+async function quietRefresh(){
+  try {
+    const j = await api('home'); S.home = j; S.offset = j.serverTime - Date.now();
+    if (S.tab === 'punch' && $('#modal').classList.contains('hidden')) renderShell();
+  } catch(e) {}
+}
+function remind(title, msg){
+  try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch(e) {}
+  try { if ('Notification' in window && Notification.permission === 'granted') new Notification(title, { body: msg, tag: 'punch-remind' }); } catch(e) {}
+  if (!$('#modal').classList.contains('hidden')) { toast(title + '：' + msg, true); return; }
+  openModal(`<h3>${esc(title)}</h3><p style="line-height:1.7;font-size:16px">${esc(msg)}</p>
+    <div class="mact"><button class="btn ghost" onclick="closeModal()">知道了</button><button class="btn" id="rm_go">去打卡</button></div>`);
+  $('#rm_go').onclick = () => { closeModal(); S.tab = 'punch'; renderShell(); };
+}
+async function checkRemind(){
+  if (!S.home || !S.token || checkRemind.busy) return;
+  checkRemind.busy = true;
+  try {
+    if (todayStr() !== S.home.today) await quietRefresh();
+    const due = () => {
+      const h = S.home, now = nowTW(), close = +h.settings['延後關閉分鐘'] || 0, out = [];
+      shiftsAbs().forEach(s => {
+        const punched = t => h.punches.some(p => p.班別日期 === s.date && p.類別 === t);
+        const key = t => `pc_rm_${h.me.帳號}_${s.date}_${t}`;
+        if (now >= s.st - REMIND_MIN * 6e4 && now < s.st && !punched('上班') && !store.get(key('in')))
+          out.push({ k: key('in'), title: '⏰ 上班打卡提醒', msg: `再 ${Math.max(1, Math.ceil((s.st - now) / 6e4))} 分鐘就要上班了（${s.start}），記得打上班卡！` });
+        if (now >= s.en.getTime() + REMIND_MIN * 6e4 && now <= s.en.getTime() + close * 6e4 && punched('上班') && !punched('下班') && !store.get(key('out')))
+          out.push({ k: key('out'), title: '⏰ 下班打卡提醒', msg: `已經過了下班時間（${s.end}），你還沒打下班卡！下班打卡在 ${hhmm(new Date(s.en.getTime() + close * 6e4))} 關閉。` });
+      });
+      return out;
+    };
+    if (!due().length) return;
+    await quietRefresh();            // 再確認一次（可能已在別的裝置打過卡）
+    due().forEach(r => { store.set(r.k, '1'); remind(r.title, r.msg); });
+  } finally { checkRemind.busy = false; }
 }
 
 /* ================= 申請 ================= */
@@ -628,7 +710,7 @@ function empForm(e){
     <div class="row"><label class="f">身分<select id="e_role" ${isAdminAcc ? 'disabled' : ''}>${roles.map(r => `<option ${r.身分===e.身分?'selected':''}>${esc(r.身分)}</option>`).join('')}</select></label>
     <label class="f">狀態<select id="e_st" ${isAdminAcc ? 'disabled' : ''}><option ${e.狀態!=='離職'?'selected':''}>在職</option><option ${e.狀態==='離職'?'selected':''}>離職</option></select></label></div>
     <label class="f">${isNew ? '密碼' : '重設密碼（不改請留空）'}<input type="text" id="e_pw" autocomplete="off" placeholder="至少 4 個字"></label>
-    <div class="row"><label class="f">分組（部門／案場）<select id="e_grp"><option value="">未分組</option>${(A.groups||[]).map(g => `<option ${g.名稱===e.分組?'selected':''}>${esc(g.名稱)}</option>`).join('')}</select></label>
+    <div class="row"><label class="f">分組（部門／案場）<select id="e_grp"></select></label>
     <label class="f">到職日<input type="date" id="e_on" value="${esc((e.到職日||'').replace(/\//g,'-'))}"></label></div>
     <p style="margin:6px 0 4px;font-weight:700">預設上班日與時間（班表沒有另外設定時使用）</p>
     <div>${[1,2,3,4,5,6,0].map(d => `<label class="chk"><input type="checkbox" class="e_day" value="${d}" ${days.includes(String(d))?'checked':''}>${WD[d]}</label>`).join('')}</div>
@@ -637,7 +719,26 @@ function empForm(e){
     <p style="margin:6px 0 4px;font-weight:700">可以打卡的地點</p>
     <label class="chk"><input type="checkbox" id="e_all" ${e.可打卡地點==='全部'?'checked':''}>全部地點</label>
     <div id="e_locs">${A.locations.length ? A.locations.map(l => `<label class="chk"><input type="checkbox" class="e_loc" value="${esc(l.編號)}" ${locIds.includes(l.編號)?'checked':''}>${esc(l.名稱)}</label>`).join('') : '<p class="muted">還沒有建立打卡地點，請先到「打卡地點」新增。</p>'}</div>
-    <div class="mact"><button class="btn ghost" onclick="closeModal()">取消</button><button class="btn" id="e_save">儲存</button></div>`);
+    <div class="mact"><button class="btn ghost" id="e_cancel">取消</button><button class="btn" id="e_save">儲存</button></div>`);
+  // 分組下拉：最後一項可以直接新增分組
+  let groupAdded = false, curGrp = e.分組 || '';
+  const fillGrp = sel => {
+    $('#e_grp').innerHTML = `<option value="">未分組</option>${(A.groups||[]).map(g => `<option value="${esc(g.名稱)}" ${g.名稱===sel?'selected':''}>${esc(g.名稱)}</option>`).join('')}<option value="__new__">＋ 新增分組…</option>`;
+    $('#e_grp').value = sel; curGrp = sel;
+  };
+  fillGrp(curGrp);
+  $('#e_grp').onchange = () => {
+    if ($('#e_grp').value !== '__new__') { curGrp = $('#e_grp').value; return; }
+    const name = (prompt('請輸入新的分組名稱（部門或案場），例如：銳揚新樂章') || '').trim();
+    if (!name) { $('#e_grp').value = curGrp; return; }
+    $('#e_grp').disabled = true;
+    api('saveGroup', { name, note: '' }).then(j => {
+      A.groups = (A.groups || []).concat([{ 名稱: name, 備註: '' }]);
+      groupAdded = true; fillGrp(name); toast('已新增分組「' + name + '」');
+    }).catch(err => { toast(err.message, true); $('#e_grp').value = curGrp; })
+      .finally(() => { $('#e_grp').disabled = false; });
+  };
+  $('#e_cancel').onclick = () => { closeModal(); if (groupAdded) reloadAdmin(); };
   const sync = () => document.querySelectorAll('.e_loc').forEach(c => c.disabled = $('#e_all').checked);
   $('#e_all').onchange = sync; sync();
   $('#e_save').onclick = ev => busy(ev.target, async () => {
