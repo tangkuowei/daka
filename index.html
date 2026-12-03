@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d4ed8">
+<title>上班打卡系統</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--pri:#1d4ed8;--pri2:#2563eb;--bg:#f1f5f9;--card:#fff;--line:#e2e8f0;--txt:#0f172a;--sub:#64748b;--ok:#059669;--warn:#d97706;--bad:#dc2626;--r:14px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;font-size:16px;-webkit-text-size-adjust:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+.hidden{display:none!important}
+header.top{position:sticky;top:0;z-index:20;background:var(--pri);color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.top .bar{max-width:1100px;margin:auto;display:flex;align-items:center;gap:10px;padding:10px 14px}
+.top .bar h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .who{font-size:13px;opacity:.9;text-align:right}
+nav.tabs{max-width:1100px;margin:auto;display:flex;gap:4px;overflow-x:auto;padding:0 8px 8px;scrollbar-width:none}
+nav.tabs::-webkit-scrollbar{display:none}
+nav.tabs button{flex:0 0 auto;border:0;background:rgba(255,255,255,.14);color:#fff;padding:8px 14px;border-radius:999px;font-size:15px;cursor:pointer;position:relative}
+nav.tabs button.on{background:#fff;color:var(--pri);font-weight:700}
+.badge{display:inline-block;min-width:20px;padding:1px 6px;border-radius:999px;background:var(--bad);color:#fff;font-size:12px;font-weight:700;margin-left:4px;text-align:center}
+main{max-width:1100px;margin:auto;padding:14px 12px 60px}
+.card{background:var(--card);border-radius:var(--r);padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(15,23,42,.06);border:1px solid var(--line)}
+.card h2{font-size:17px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+.card h2 .sp{flex:1}
+.muted{color:var(--sub);font-size:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.row>*{flex:1 1 160px}
+label.f{display:block;font-size:14px;color:var(--sub);margin-bottom:10px}
+label.f>input,label.f>select,label.f>textarea{display:block;width:100%;margin-top:4px}
+input[type=text],input[type=password],input[type=number],input[type=date],input[type=time],input[type=datetime-local],input[type=month],select,textarea{border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;background:#fff;min-height:44px;width:100%}
+textarea{min-height:80px;resize:vertical}
+input:focus,select:focus,textarea:focus{outline:2px solid #93c5fd;border-color:var(--pri2)}
+.btn{border:0;border-radius:10px;padding:10px 16px;min-height:44px;background:var(--pri2);color:#fff;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn:disabled{opacity:.55;cursor:wait}
+.btn.ghost{background:#e2e8f0;color:var(--txt)}
+.btn.ok{background:var(--ok)}.btn.bad{background:var(--bad)}.btn.warn{background:var(--warn)}
+.btn.sm{min-height:34px;padding:6px 12px;font-size:14px}
+.btn.block{width:100%}
+.chk{display:inline-flex;align-items:center;gap:6px;margin:4px 12px 4px 0;font-size:15px;color:var(--txt)}
+.chk input{width:20px;height:20px}
+/* 打卡頁 */
+.clock{text-align:center;padding:8px 0 4px}
+.clock .t{font-size:52px;font-weight:800;letter-spacing:2px;font-variant-numeric:tabular-nums}
+.clock .d{color:var(--sub)}
+.shift{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:10px 0}
+.pill{display:inline-block;padding:4px 12px;border-radius:999px;font-size:14px;background:#e0e7ff;color:#3730a3}
+.pill.g{background:#d1fae5;color:#065f46}.pill.r{background:#fee2e2;color:#991b1b}.pill.y{background:#fef3c7;color:#92400e}.pill.s{background:#e2e8f0;color:#334155}
+.gps{display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:#f8fafc;border:1px solid var(--line);margin:10px 0}
+.gps .dot{width:12px;height:12px;border-radius:50%;background:#94a3b8;flex:0 0 auto}
+.gps.in .dot{background:var(--ok);box-shadow:0 0 0 4px #d1fae5}
+.gps.out .dot{background:var(--bad);box-shadow:0 0 0 4px #fee2e2}
+.gps .tx{flex:1;font-size:15px}
+.pbtns{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:6px}
+.pbtn{border:0;border-radius:18px;padding:22px 8px;font-size:22px;font-weight:800;color:#fff;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.pbtn small{display:block;font-size:13px;font-weight:500;opacity:.9;margin-top:4px}
+.pbtn.in{background:linear-gradient(135deg,#2563eb,#1d4ed8)}
+.pbtn.out{background:linear-gradient(135deg,#f97316,#ea580c)}
+.pbtn:disabled{opacity:.5}
+.alert{border-radius:12px;padding:12px 14px;margin-bottom:12px;display:flex;gap:10px;align-items:center}
+.alert.y{background:#fef3c7;color:#78350f}.alert.r{background:#fee2e2;color:#7f1d1d}.alert.b{background:#dbeafe;color:#1e3a8a}
+.alert .sp{flex:1}
+/* 清單 */
+.list .it{border-top:1px solid var(--line);padding:12px 0;display:flex;gap:10px;align-items:flex-start}
+.list .it:first-child{border-top:0}
+.list .it .m{flex:1;min-width:0}
+.list .it .m b{font-size:15px}
+.list .it .m div{font-size:14px;color:var(--sub);margin-top:2px;word-break:break-all}
+.seg{display:flex;background:#e2e8f0;border-radius:12px;padding:4px;margin-bottom:14px}
+.seg button{flex:1;border:0;background:none;padding:9px;border-radius:9px;font-weight:600;cursor:pointer;color:var(--sub)}
+#atabs button{flex:1 0 auto;padding:9px 14px;white-space:nowrap}
+.seg button.on{background:#fff;color:var(--pri);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+/* 表格 */
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14px;background:#fff}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:#f8fafc;position:sticky;top:0;font-weight:700;color:#334155}
+tr.bad td{background:#fff7ed}
+td.wrap{white-space:normal;min-width:160px}
+.roc{border-bottom:1px dotted #94a3b8;cursor:help}
+/* 彈窗 */
+.modal{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+.mbox{background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+@media(min-width:700px){.modal{align-items:center}.mbox{border-radius:18px}}
+.mbox h3{margin:0 0 14px;font-size:18px}
+.mact{display:flex;gap:10px;margin-top:14px}.mact .btn{flex:1}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:12px 18px;border-radius:12px;z-index:60;max-width:90vw;font-size:15px;opacity:0;pointer-events:none;transition:.25s}
+#toast.show{opacity:1}
+#toast.err{background:var(--bad)}
+.login{max-width:400px;margin:8vh auto;padding:0 16px}
+.login .logo{text-align:center;font-size:54px}
+.login h1{text-align:center;font-size:22px;margin:6px 0 20px}
+.stat{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.stat div{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:10px}
+.stat b{display:block;font-size:22px}
+.stat span{font-size:13px;color:var(--sub)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+.chips button{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:5px 12px;font-size:14px;cursor:pointer}
+@media print{
+  header.top,.noprint,.btn,#toast{display:none!important}
+  main{padding:0;max-width:none}.card{box-shadow:none;border:0;padding:0}
+  body{background:#fff}.tw{overflow:visible;border:0}th{position:static}
+  table{font-size:11px}th,td{padding:3px 5px}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal" class="modal hidden" onclick="if(event.target===this)closeModal()"><div class="mbox" id="mbox"></div></div>
+<div id="toast"></div>
+
+<script>
+/* ===== 系統網址：把 Apps Script「網頁應用程式」部署網址貼在這裡（留空則第一次開啟時讓使用者輸入） ===== */
+const API_URL = '';
+
+/* ================= 共用工具 ================= */
+const $ = s => document.querySelector(s);
+const WD = '日一二三四五六';
+const PERM_ORDER = ['viewAll','approve','manageEmployees','manageSettings'];
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch(e) { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch(e) {} },
+  del: k => { try { localStorage.removeItem(k); } catch(e) {} }
+};
+const S = { token: store.get('pc_token'), home: null, tab: 'punch', offset: 0, gps: null, gpsErr: '', watch: null, admin: null, adminTab: null, applyKind: '請假', report: null, onlyBad: false };
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function apiUrl(){ return API_URL || store.get('pc_api') || ''; }
+async function api(action, data){
+  const url = apiUrl();
+  if (!url) throw new Error('尚未設定系統網址');
+  let r;
+  try {
+    r = await fetch(url, { method: 'POST', body: JSON.stringify(Object.assign({ action, token: S.token }, data || {})) });
+  } catch(e) { throw new Error('連不上系統，請檢查網路'); }
+  let j;
+  try { j = await r.json(); } catch(e) { throw new Error('系統回應異常，請確認系統網址是否正確'); }
+  if (!j.ok) {
+    if (j.msg === '請重新登入') { logout(true); }
+    throw new Error(j.msg || '發生錯誤');
+  }
+  return j;
+}
+function toast(msg, err){
+  const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.className = '', err ? 4500 : 2600);
+}
+async function busy(btn, fn){
+  if (btn) { btn.disabled = true; btn._t = btn.innerHTML; btn.innerHTML = '處理中…'; }
+  try { return await fn(); }
+  catch(e) { toast(e.message, true); }
+  finally { if (btn) { btn.disabled = false; btn.innerHTML = btn._t; } }
+}
+// 民國日期：顯示 115/12/03，滑鼠移上去看西元
+function roc(s){
+  if (!s) return '';
+  const m = /^(\d{4})\/(\d{2})\/(\d{2})(.*)$/.exec(s);
+  if (!m) return esc(s);
+  return `<span class="roc" title="西元 ${m[1]}/${m[2]}/${m[3]}">${m[1]-1911}/${m[2]}/${m[3]}</span>${esc(m[4])}`;
+}
+function rocTxt(s){
+  const m = /^(\d{4})\/(\d{2})\/(\d{2})(.*)$/.exec(s || '');
+  return m ? `${m[1]-1911}/${m[2]}/${m[3]}${m[4]}` : (s || '');
+}
+function rocMonth(ym){ const [y,m] = ym.split('/'); return `${y-1911}年${+m}月`; }
+function nowTW(){ return new Date(Date.now() + S.offset); }
+function twParts(d){
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false, weekday:'short' });
+  const o = {}; f.formatToParts(d).forEach(p => o[p.type] = p.value);
+  if (o.hour === '24') o.hour = '00';
+  return o;
+}
+function todayStr(){ const p = twParts(nowTW()); return `${p.year}/${p.month}/${p.day}`; }
+function monthStr(){ return todayStr().slice(0, 7); }
+function dist(a, b, c, d){
+  const R = 6371000, r = x => x * Math.PI / 180;
+  const x = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+function dtLocalToStr(v){ return v ? v.replace('T', ' ').replace(/-/g, '/') : ''; }
+function strToDtLocal(s){ return s ? s.replace(/\//g, '-').replace(' ', 'T').slice(0, 16) : ''; }
+function openModal(html){ $('#mbox').innerHTML = html; $('#modal').classList.remove('hidden'); }
+function closeModal(){ $('#modal').classList.add('hidden'); $('#mbox').innerHTML = ''; }
+function can(p){ return S.home && S.home.me.perms.includes(p); }
+function statusPill(st){
+  const c = { '待簽核':'y', '核准':'g', '退回':'r', '已撤回':'s', '待填寫':'y', '已填寫':'g' }[st] || 's';
+  return `<span class="pill ${c}">${esc(st)}</span>`;
+}
+
+/* ================= 進入點 ================= */
+function boot(){
+  if (!apiUrl()) return viewSetup();
+  if (!S.token) return viewLogin();
+  loadHome(true);
+}
+
+function viewSetup(){
+  $('#app').innerHTML = `<div class="login"><div class="logo">⚙️</div><h1>設定系統網址</h1>
+    <div class="card"><p class="muted">請貼上管理者提供的系統網址（Apps Script 部署網址，結尾是 /exec）。</p>
+    <label class="f">系統網址<input type="text" id="u" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(store.get('pc_api')||'')}"></label>
+    <button class="btn block" id="b">測試並儲存</button></div></div>`;
+  $('#b').onclick = e => busy(e.target, async () => {
+    const u = $('#u').value.trim();
+    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u)) throw new Error('網址格式不對，應該是 https://script.google.com/…/exec');
+    store.set('pc_api', u);
+    try { await api('ping'); } catch(err) { store.del('pc_api'); throw err; }
+    toast('連線成功'); boot();
+  });
+}
+
+function viewLogin(){
+  $('#app').innerHTML = `<div class="login"><div class="logo">🕘</div><h1>上班打卡系統</h1>
+    <div class="card">
+      <label class="f">帳號<input type="text" id="a" autocomplete="username" autocapitalize="off" value="${esc(store.get('pc_acc')||'')}"></label>
+      <label class="f">密碼<input type="password" id="p" autocomplete="current-password"></label>
+      <button class="btn block" id="b">登入</button>
+      ${API_URL ? '' : '<p class="muted" style="text-align:center;margin:14px 0 0"><a href="#" id="chg">變更系統網址</a></p>'}
+    </div></div>`;
+  const go = e => busy($('#b'), async () => {
+    const account = $('#a').value.trim(), password = $('#p').value;
+    if (!account || !password) throw new Error('請輸入帳號和密碼');
+    const j = await api('login', { account, password });
+    S.token = j.token; store.set('pc_token', j.token); store.set('pc_acc', account);
+    S.tab = 'punch'; loadHome(true);
+  });
+  $('#b').onclick = go;
+  $('#p').onkeydown = e => { if (e.key === 'Enter') go(); };
+  const c = $('#chg'); if (c) c.onclick = e => { e.preventDefault(); store.del('pc_api'); viewSetup(); };
+}
+
+function logout(silent){
+  if (!silent && S.token) api('logout').catch(() => {});
+  S.token = null; S.home = null; store.del('pc_token');
+  stopGps(); viewLogin();
+}
+
+async function loadHome(first){
+  try {
+    const j = await api('home');
+    S.home = j; S.offset = j.serverTime - Date.now();
+    document.title = j.settings['公司名稱'] + '｜上班打卡';
+    renderShell();
+    if (first && j.mustChangePassword) { S.tab = 'mine'; renderShell(); toast('請先修改 admin 的預設密碼', true); }
+  } catch(e) {
+    if (S.token) { $('#app').innerHTML = `<div class="login"><div class="card"><p>${esc(e.message)}</p><button class="btn block" onclick="loadHome(true)">重試</button><p style="text-align:center"><a href="#" onclick="logout();return false">登出</a></p></div></div>`; }
+  }
+}
+
+function renderShell(){
+  const h = S.home;
+  const tabs = [['punch','🕘 打卡'],['apply','📝 申請'],['approve','✅ 簽核'],['report','📊 出勤月報'],['admin','⚙️ 管理'],['mine','👤 我的']]
+    .filter(([k]) => k !== 'approve' || can('approve'))
+    .filter(([k]) => k !== 'admin' || can('manageEmployees') || can('manageSettings'));
+  if (!tabs.some(t => t[0] === S.tab)) S.tab = 'punch';
+  $('#app').innerHTML = `<header class="top"><div class="bar"><h1>${esc(h.settings['公司名稱'])}</h1>
+    <div class="who">${esc(h.me.姓名)}<br>${esc(h.me.身分)}</div></div>
+    <nav class="tabs">${tabs.map(([k,t]) => `<button data-t="${k}" class="${S.tab===k?'on':''}">${t}${k==='approve'&&h.pendingApprove?`<span class="badge">${h.pendingApprove}</span>`:''}${k==='punch'&&h.pendingOT.length?`<span class="badge">${h.pendingOT.length}</span>`:''}</button>`).join('')}</nav></header>
+    <main id="main"></main>`;
+  document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => { S.tab = b.dataset.t; renderShell(); });
+  if (S.tab !== 'punch') stopGps();
+  ({ punch: viewPunch, apply: viewApply, approve: viewApprove, report: viewReport, admin: viewAdmin, mine: viewMine })[S.tab]();
+}
+
+/* ================= 打卡 ================= */
+function viewPunch(){
+  const h = S.home;
+  const shiftTxt = h.shifts.length
+    ? h.shifts.map(s => `<span class="pill">${s.date !== h.today ? '昨日跨夜班 ' : '今日班表 '}${esc(s.start)}–${esc(s.end)}${s.note ? '｜' + esc(s.note) : ''}</span>`).join('')
+    : '<span class="pill s">今天沒有排班（休）</span>';
+  const ps = h.punches.slice().sort((a,b) => a.打卡時間 < b.打卡時間 ? 1 : -1);
+  const pill = p => ({ '正常':'g', '遲到':'r', '早退':'r', '超時':'y', '非排班日':'s' })[p] || 's';
+  $('#main').innerHTML = `
+    ${h.mustChangePassword ? `<div class="alert r"><span class="sp">⚠️ admin 還在使用預設密碼 1234，請到「我的」修改</span></div>` : ''}
+    ${h.pendingOT.map(o => `<div class="alert y"><span class="sp">⏰ ${roc(o.班別日期)} 下班超時 ${esc(o.超時分鐘)} 分鐘，請填寫超時確認單</span><button class="btn sm warn" data-ot="${esc(o.編號)}">填寫</button></div>`).join('')}
+    ${can('approve') && h.pendingApprove ? `<div class="alert b"><span class="sp">📋 有 ${h.pendingApprove} 張申請等你簽核</span><button class="btn sm" onclick="S.tab='approve';renderShell()">去簽核</button></div>` : ''}
+    <div class="card">
+      <div class="clock"><div class="t" id="clk">--:--:--</div><div class="d" id="clkd"></div></div>
+      <div class="shift">${shiftTxt}</div>
+      <div class="gps" id="gps"><span class="dot"></span><span class="tx" id="gpstx">正在取得定位…</span><button class="btn sm ghost" id="regps">重新定位</button></div>
+      <div class="pbtns">
+        <button class="pbtn in" data-p="in">上班打卡<small>上班 IN</small></button>
+        <button class="pbtn out" data-p="out">下班打卡<small>下班 OUT</small></button>
+      </div>
+    </div>
+    <div class="card"><h2>今天的打卡</h2>
+      <div class="list">${ps.length ? ps.map(p => `<div class="it"><div class="m"><b>${esc(p.類別)} ${esc(p.打卡時間.slice(11,16))}</b>
+        <div>${esc(p.地點)}・距離 ${esc(p.距離公尺)} 公尺${p.班別日期 !== h.today ? '・' + roc(p.班別日期) + ' 的班' : ''}</div></div>
+        <span class="pill ${pill(p.判定)}">${esc(p.判定)}${p.差異分鐘 ? ' ' + esc(p.差異分鐘) + '分' : ''}</span></div>`).join('') : '<p class="muted">今天還沒有打卡紀錄</p>'}</div>
+    </div>
+    ${h.locations.length ? '' : '<div class="alert r">你還沒有被設定可打卡的地點，請洽管理者。</div>'}`;
+  document.querySelectorAll('[data-ot]').forEach(b => b.onclick = () => openOT(h.pendingOT.find(o => o.編號 === b.dataset.ot)));
+  document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => doPunch(b.dataset.p, b));
+  $('#regps').onclick = () => { stopGps(); S.gps = null; startGps(); };
+  tick(); clearInterval(S.clk); S.clk = setInterval(tick, 1000);
+  startGps(); updateGps();
+}
+function tick(){
+  const el = $('#clk'); if (!el) { clearInterval(S.clk); return; }
+  const p = twParts(nowTW());
+  el.textContent = `${p.hour}:${p.minute}:${p.second}`;
+  $('#clkd').textContent = `民國 ${p.year-1911} 年 ${+p.month} 月 ${+p.day} 日（${WD[new Date(Date.UTC(+p.year, p.month-1, +p.day)).getUTCDay()]}）`;
+}
+function startGps(){
+  if (!navigator.geolocation) { S.gpsErr = '這支手機／瀏覽器不支援定位'; updateGps(); return; }
+  if (S.watch != null) return;
+  S.watch = navigator.geolocation.watchPosition(pos => {
+    S.gps = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy, t: Date.now() }; S.gpsErr = ''; updateGps();
+  }, err => {
+    S.gpsErr = err.code === 1 ? '定位權限被拒絕，請到瀏覽器設定允許「位置」' : '暫時抓不到定位，請到戶外或開啟 GPS';
+    updateGps();
+  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+}
+function stopGps(){ if (S.watch != null && navigator.geolocation) navigator.geolocation.clearWatch(S.watch); S.watch = null; }
+function nearest(){
+  if (!S.gps || !S.home) return null;
+  let best = null;
+  S.home.locations.forEach(l => { const d = dist(S.gps.lat, S.gps.lng, l.緯度, l.經度); if (!best || d - l.半徑公尺 < best.d - best.r) best = { l, d, r: l.半徑公尺 }; });
+  return best;
+}
+function updateGps(){
+  const box = $('#gps'); if (!box) return;
+  const tx = $('#gpstx');
+  box.className = 'gps';
+  if (S.gpsErr && !S.gps) { box.classList.add('out'); tx.textContent = S.gpsErr; return; }
+  if (!S.gps) { tx.textContent = '正在取得定位…'; return; }
+  const n = nearest();
+  const acc = `（誤差約 ${Math.round(S.gps.acc)} 公尺）`;
+  if (!n) { tx.textContent = '已定位' + acc; return; }
+  if (n.d <= n.r) { box.classList.add('in'); tx.textContent = `在「${n.l.名稱}」範圍內，距離 ${Math.round(n.d)} 公尺 ${acc}`; }
+  else { box.classList.add('out'); tx.textContent = `距離「${n.l.名稱}」${Math.round(n.d)} 公尺，超出 ${n.r} 公尺範圍 ${acc}`; }
+}
+function getPos(){
+  return new Promise((res, rej) => {
+    if (S.gps && Date.now() - S.gps.t < 30000) return res(S.gps);
+    if (!navigator.geolocation) return rej(new Error('不支援定位'));
+    navigator.geolocation.getCurrentPosition(p => { S.gps = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; updateGps(); res(S.gps); },
+      e => rej(new Error(e.code === 1 ? '定位權限被拒絕，請到瀏覽器設定允許「位置」' : '抓不到定位，請稍後再試')), { enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 });
+  });
+}
+function doPunch(type, btn){
+  busy(btn, async () => {
+    const g = await getPos();
+    const j = await api('punch', { type, lat: g.lat, lng: g.lng, acc: g.acc });
+    toast('✔ ' + j.msg);
+    await loadHome();
+    if (j.needOvertime) openOT(j.needOvertime);
+  });
+}
+function openOT(o){
+  if (!o) return;
+  openModal(`<h3>⏰ 超時確認單</h3>
+    <p class="muted">依勞動事件法，出勤紀錄內的時間推定為工作時間。下班超過表定時間時，請說明原因。</p>
+    <div class="stat"><div><span>班別日期</span><b style="font-size:17px">${roc(o.班別日期)}</b></div><div><span>表定下班</span><b>${esc(o.表定下班)}</b></div><div><span>實際下班</span><b>${esc(o.實際下班)}</b></div><div><span>超時</span><b>${esc(o.超時分鐘)} 分</b></div></div>
+    <p style="margin:16px 0 6px;font-weight:700">超時原因</p>
+    <div class="seg" id="otr"><button data-v="公務">公務（工作需要）</button><button data-v="私事">私事（非工作）</button></div>
+    <div id="othint" class="muted" style="margin-bottom:8px"></div>
+    <div class="chips" id="otchips"></div>
+    <label class="f">說明<textarea id="otn" placeholder="請簡單說明原因"></textarea></label>
+    <div class="mact"><button class="btn ghost" onclick="closeModal()">稍後再填</button><button class="btn" id="ots">送出</button></div>`);
+  let reason = '';
+  const chips = { '公務': ['處理住戶事務','交接工作','會議延長','趕工作進度'], '私事': ['等人／等車','整理私人物品','用餐休息','聊天'] };
+  document.querySelectorAll('#otr button').forEach(b => b.onclick = () => {
+    reason = b.dataset.v;
+    document.querySelectorAll('#otr button').forEach(x => x.classList.toggle('on', x === b));
+    $('#othint').textContent = reason === '公務' ? '若是工作需要，請另外到「申請」提出加班申請。' : '私事留下不算工作時間。';
+    $('#otchips').innerHTML = chips[reason].map(c => `<button type="button">${c}</button>`).join('');
+    document.querySelectorAll('#otchips button').forEach(c => c.onclick = () => { const t = $('#otn'); t.value = t.value ? t.value + '、' + c.textContent : c.textContent; });
+  });
+  $('#ots').onclick = e => busy(e.target, async () => {
+    if (!reason) throw new Error('請選擇公務或私事');
+    const j = await api('fillOvertime', { id: o.編號, reason, note: $('#otn').value });
+    closeModal(); toast(j.msg); loadHome();
+  });
+}
+
+/* ================= 申請 ================= */
+function viewApply(){
+  const k = S.applyKind, h = S.home;
+  const form = {
+    '請假': `<label class="f">假別<select id="lt">${h.leaveTypes.map(t => `<option>${t}</option>`).join('')}</select></label>
+      <div class="row"><label class="f">開始<input type="datetime-local" id="st"></label><label class="f">結束<input type="datetime-local" id="en"></label></div>
+      <label class="f">時數（自動計算，可自行修改；含午休請扣除）<input type="number" id="hr" step="0.5" min="0.5"></label>`,
+    '加班': `<div class="row"><label class="f">開始<input type="datetime-local" id="st"></label><label class="f">結束<input type="datetime-local" id="en"></label></div>
+      <label class="f">時數（自動計算，可自行修改）<input type="number" id="hr" step="0.5" min="0.5"></label>`,
+    '補打卡': `<div class="seg" id="pt"><button data-v="上班" class="on">補上班卡</button><button data-v="下班">補下班卡</button></div>
+      <div class="row"><label class="f">班別日期（哪一天的班）<input type="date" id="sd"></label><label class="f">實際上／下班時間<input type="datetime-local" id="st"></label></div>`
+  }[k];
+  $('#main').innerHTML = `<div class="card"><h2>提出申請</h2>
+    <div class="seg" id="kinds">${['請假','加班','補打卡'].map(x => `<button data-k="${x}" class="${x===k?'on':''}">${x}</button>`).join('')}</div>
+    ${form}
+    <label class="f">事由<textarea id="rs" placeholder="請填寫原因"></textarea></label>
+    <button class="btn block" id="sub">送出${k}申請</button></div>
+    <div class="card"><h2>我的申請紀錄</h2><div class="list" id="myreq"><p class="muted">載入中…</p></div></div>`;
+  document.querySelectorAll('#kinds button').forEach(b => b.onclick = () => { S.applyKind = b.dataset.k; viewApply(); });
+  let pt = '上班';
+  document.querySelectorAll('#pt button').forEach(b => b.onclick = () => { pt = b.dataset.v; document.querySelectorAll('#pt button').forEach(x => x.classList.toggle('on', x === b)); });
+  const calc = () => {
+    const a = $('#st').value, b = $('#en') && $('#en').value;
+    if (a && b && $('#hr')) { const d = (new Date(b) - new Date(a)) / 3600000; if (d > 0) $('#hr').value = Math.round(d * 2) / 2; }
+  };
+  if ($('#en')) { $('#st').onchange = calc; $('#en').onchange = calc; }
+  if ($('#sd')) $('#sd').value = todayStr().replace(/\//g, '-');
+  $('#sub').onclick = e => busy(e.target, async () => {
+    const d = { kind: k, reason: $('#rs').value };
+    if (k === '補打卡') Object.assign(d, { punchType: pt, shiftDate: $('#sd').value, start: dtLocalToStr($('#st').value) });
+    else Object.assign(d, { start: dtLocalToStr($('#st').value), end: dtLocalToStr($('#en').value), hours: $('#hr').value, leaveType: $('#lt') ? $('#lt').value : '' });
+    const j = await api('submitRequest', d);
+    toast(j.msg); viewApply();
+  });
+  loadMyReq();
+}
+function reqDesc(r){
+  if (r.類別 === '補打卡') return `補${esc(r.假別)}卡｜${roc(r.班別日期)} 的班，實際 ${roc(r.開始)}`;
+  return `${r.類別 === '請假' ? esc(r.假別) + '｜' : ''}${roc(r.開始)} ～ ${roc(r.結束)}｜${esc(r.時數)} 小時`;
+}
+async function loadMyReq(){
+  try {
+    const j = await api('myRequests');
+    const box = $('#myreq'); if (!box) return;
+    box.innerHTML = j.list.length ? j.list.slice(0, 50).map(r => `<div class="it"><div class="m"><b>${esc(r.類別)}</b> ${statusPill(r.狀態)}
+      <div>${reqDesc(r)}</div><div>事由：${esc(r.事由)}</div>
+      ${r.簽核人 ? `<div>簽核：${esc(r.簽核人)}・${roc(r.簽核時間)}${r.簽核意見 ? '・' + esc(r.簽核意見) : ''}</div>` : ''}</div>
+      ${r.狀態 === '待簽核' ? `<button class="btn sm ghost" data-c="${esc(r.編號)}">撤回</button>` : ''}</div>`).join('') : '<p class="muted">還沒有申請紀錄</p>';
+    box.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { if (confirm('確定要撤回這張申請嗎？')) busy(b, async () => { const x = await api('cancelRequest', { id: b.dataset.c }); toast(x.msg); loadMyReq(); }); });
+  } catch(e) { toast(e.message, true); }
+}
+
+/* ================= 簽核 ================= */
+async function viewApprove(){
+  $('#main').innerHTML = `<div class="card"><h2>待簽核</h2><div class="list" id="pend"><p class="muted">載入中…</p></div></div>
+    <div class="card"><h2>最近簽核紀錄</h2><div class="list" id="hist"></div></div>`;
+  try {
+    const j = await api('pendingRequests');
+    S.home.pendingApprove = j.list.length;
+    const nb = document.querySelector('nav.tabs button[data-t="approve"]'); if (nb) nb.innerHTML = '✅ 簽核' + (j.list.length ? `<span class="badge">${j.list.length}</span>` : '');
+    $('#pend').innerHTML = j.list.length ? j.list.map(r => `<div class="it" style="display:block"><div class="m"><b>${esc(r.姓名)}・${esc(r.類別)}</b> ${statusPill(r.狀態)}
+      <div>${reqDesc(r)}</div><div>事由：${esc(r.事由)}</div><div>申請時間：${roc(r.申請時間)}</div></div>
+      <input type="text" placeholder="簽核意見（退回時必填）" data-cm="${esc(r.編號)}" style="margin:8px 0">
+      <div class="row"><button class="btn bad" data-d="退回" data-id="${esc(r.編號)}">退回</button><button class="btn ok" data-d="核准" data-id="${esc(r.編號)}">核准</button></div></div>`).join('')
+      : '<p class="muted">目前沒有待簽核的申請 👍</p>';
+    $('#hist').innerHTML = j.history.length ? j.history.map(r => `<div class="it"><div class="m"><b>${esc(r.姓名)}・${esc(r.類別)}</b> ${statusPill(r.狀態)}<div>${reqDesc(r)}</div>
+      <div>${esc(r.簽核人)}・${roc(r.簽核時間)}${r.簽核意見 ? '・' + esc(r.簽核意見) : ''}</div></div></div>`).join('') : '<p class="muted">尚無紀錄</p>';
+    document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => busy(b, async () => {
+      const comment = document.querySelector(`[data-cm="${b.dataset.id}"]`).value;
+      const x = await api('decideRequest', { id: b.dataset.id, decision: b.dataset.d, comment });
+      toast(x.msg); viewApprove();
+    }));
+  } catch(e) { toast(e.message, true); }
+}
+
+/* ================= 出勤月報 ================= */
+function viewReport(){
+  const all = can('viewAll');
+  $('#main').innerHTML = `<div class="card noprint"><h2>出勤月報</h2>
+    <div class="row"><label class="f">月份<input type="month" id="mo" value="${monthStr().replace('/', '-')}"></label>
+    ${all ? `<label class="f">員工<select id="em"><option value="">全部員工</option></select></label>` : ''}
+    <div style="flex:0 0 auto;margin-bottom:10px"><button class="btn" id="q">查詢</button></div></div>
+    <label class="chk"><input type="checkbox" id="ob" ${S.onlyBad ? 'checked' : ''}> 明細只顯示異常</label></div>
+    <div id="rep"></div>`;
+  if (all) loadEmpOptions();
+  $('#ob').onchange = () => { S.onlyBad = $('#ob').checked; if (S.report) renderReport(); };
+  $('#q').onclick = e => busy(e.target, async () => {
+    const v = $('#mo').value; if (!v) throw new Error('請選擇月份');
+    S.report = await api('report', { month: v.replace('-', '/'), account: all ? $('#em').value : '' });
+    renderReport();
+  });
+  if (S.report) renderReport(); else $('#q').click();
+}
+function loadEmpOptions(){
+  const sel = $('#em'); if (!sel) return;
+  sel.innerHTML = '<option value="">全部員工</option>' + (S.home.employees || []).map(s => `<option value="${esc(s.帳號)}" ${s.帳號===S.repEmp?'selected':''}>${esc(s.姓名)}（${esc(s.帳號)}）</option>`).join('');
+  sel.onchange = () => S.repEmp = sel.value;
+}
+function renderReport(){
+  const r = S.report, box = $('#rep'); if (!box) return;
+  const one = r.summary.length === 1 ? r.summary[0] : null;
+  const det = r.details.filter(d => !S.onlyBad || d.異常);
+  box.innerHTML = `<div class="card"><h2>${rocMonth(r.month)} 出勤彙總<span class="sp"></span>
+      <button class="btn sm ok noprint" id="xl">⬇ 匯出 Excel</button><button class="btn sm ghost noprint" onclick="window.print()">🖨 列印／存 PDF</button></h2>
+    ${one ? `<div class="stat">
+      <div><span>排班天數</span><b>${one.排班天數}</b></div><div><span>出勤天數</span><b>${one.出勤天數}</b></div>
+      <div><span>遲到</span><b>${one.遲到次數} 次</b><span>${one.遲到分鐘} 分</span></div><div><span>早退</span><b>${one.早退次數} 次</b><span>${one.早退分鐘} 分</span></div>
+      <div><span>缺卡</span><b>${one.缺卡次數}</b></div><div><span>曠職</span><b>${one.曠職天數} 天</b></div>
+      <div><span>請假</span><b>${one.請假總時數} h</b><span>${esc(one.請假明細)}</span></div><div><span>核准加班</span><b>${one.加班時數} h</b></div>
+      <div><span>超時確認單</span><b>${one.超時公務 + one.超時私事 + one.超時未填}</b><span>公務 ${one.超時公務}・私事 ${one.超時私事}・未填 ${one.超時未填}</span></div></div>` : ''}
+    ${!one ? `<div class="tw"><table><thead><tr><th>姓名</th><th>排班</th><th>出勤</th><th>遲到(次/分)</th><th>早退(次/分)</th><th>缺卡</th><th>曠職</th><th>請假(h)</th><th>請假明細</th><th>加班(h)</th><th>超時 公務/私事/未填</th><th>非排班日出勤</th></tr></thead><tbody>
+      ${r.summary.map(s => `<tr class="${s.遲到次數||s.早退次數||s.缺卡次數||s.曠職天數||s.超時未填?'bad':''}"><td>${esc(s.姓名)}</td><td>${s.排班天數}</td><td>${s.出勤天數}</td><td>${s.遲到次數}/${s.遲到分鐘}</td><td>${s.早退次數}/${s.早退分鐘}</td><td>${s.缺卡次數}</td><td>${s.曠職天數}</td><td>${s.請假總時數}</td><td>${esc(s.請假明細)}</td><td>${s.加班時數}</td><td>${s.超時公務}/${s.超時私事}/${s.超時未填}</td><td>${s.非排班日出勤}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}
+    </div>
+    <div class="card"><h2>每日出勤明細（${det.length} 筆）</h2>
+      <div class="tw"><table><thead><tr><th>日期</th><th>星期</th>${one ? '' : '<th>姓名</th>'}<th>班別</th><th>上班打卡</th><th>下班打卡</th><th>狀態</th><th>地點</th></tr></thead><tbody>
+      ${det.map(d => `<tr class="${d.異常?'bad':''}"><td>${roc(d.日期)}</td><td>${d.星期}</td>${one ? '' : `<td>${esc(d.姓名)}</td>`}<td>${esc(d.班別)}</td><td>${esc(d.上班打卡)}</td><td>${esc(d.下班打卡)}</td><td class="wrap">${esc(d.狀態)}</td><td>${esc(d.打卡地點)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">沒有資料</td></tr>'}
+      </tbody></table></div></div>
+    <div class="card"><h2>超時確認單（${r.overtime.length} 張）</h2>
+      ${r.overtime.length ? `<div class="tw"><table><thead><tr><th>班別日期</th><th>姓名</th><th>表定下班</th><th>實際下班</th><th>超時(分)</th><th>原因</th><th>說明</th><th>狀態</th></tr></thead><tbody>
+      ${r.overtime.map(o => `<tr><td>${roc(o.班別日期)}</td><td>${esc(o.姓名)}</td><td>${esc(o.表定下班)}</td><td>${esc(o.實際下班)}</td><td>${esc(o.超時分鐘)}</td><td>${esc(o.原因)}</td><td class="wrap">${esc(o.說明)}</td><td>${statusPill(o.狀態)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted">本月沒有超時確認單</p>'}</div>`;
+  $('#xl').onclick = exportExcel;
+}
+function exportExcel(){
+  if (typeof XLSX === 'undefined') return toast('Excel 元件載入失敗，請確認網路後重新整理', true);
+  const r = S.report, wb = XLSX.utils.book_new();
+  const sum = r.summary.map(s => ({ 姓名: s.姓名, 帳號: s.帳號, 排班天數: s.排班天數, 出勤天數: s.出勤天數, 遲到次數: s.遲到次數, 遲到分鐘: s.遲到分鐘, 早退次數: s.早退次數, 早退分鐘: s.早退分鐘, 缺卡次數: s.缺卡次數, 曠職天數: s.曠職天數, '請假總時數': s.請假總時數, 請假明細: s.請假明細, '核准加班時數': s.加班時數, '超時-公務': s.超時公務, '超時-私事': s.超時私事, '超時-未填': s.超時未填, 非排班日出勤: s.非排班日出勤 }));
+  const det = r.details.map(d => ({ 日期: rocTxt(d.日期), 星期: d.星期, 姓名: d.姓名, 帳號: d.帳號, 班別: d.班別, 上班打卡: d.上班打卡, 下班打卡: d.下班打卡, 狀態: d.狀態, 打卡地點: d.打卡地點 }));
+  const ot = r.overtime.map(o => ({ 班別日期: rocTxt(o.班別日期), 姓名: o.姓名, 帳號: o.帳號, 表定下班: o.表定下班, 實際下班: o.實際下班, '超時(分)': +o.超時分鐘, 原因: o.原因, 說明: o.說明, 填寫時間: rocTxt(o.填寫時間), 狀態: o.狀態 }));
+  const add = (rows, name, w) => { const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 說明: '沒有資料' }]); ws['!cols'] = w.map(x => ({ wch: x })); XLSX.utils.book_append_sheet(wb, ws, name); };
+  add(sum, '月報彙總', [10,10,8,8,8,8,8,8,8,8,10,24,12,9,9,9,12]);
+  add(det, '出勤明細', [11,5,10,10,12,14,14,30,14]);
+  add(ot, '超時確認單', [11,10,10,9,9,8,8,30,20,8]);
+  const who = r.summary.length === 1 ? '_' + r.summary[0].姓名 : '';
+  XLSX.writeFile(wb, `出勤月報_${rocMonth(r.month)}${who}.xlsx`);
+}
+
+/* ================= 管理 ================= */
+async function viewAdmin(){
+  const tabs = [];
+  if (can('manageEmployees')) tabs.push(['emp','員工'], ['sch','班表']);
+  if (can('manageSettings')) tabs.push(['loc','打卡地點'], ['role','身分權限'], ['set','系統設定']);
+  if (can('viewAll')) tabs.push(['pl','打卡紀錄']);
+  if (!tabs.some(t => t[0] === S.adminTab)) S.adminTab = tabs[0][0];
+  $('#main').innerHTML = `<div class="seg" id="atabs" style="overflow-x:auto">${tabs.map(([k,t]) => `<button data-a="${k}" class="${S.adminTab===k?'on':''}">${t}</button>`).join('')}</div><div id="abox"><p class="muted">載入中…</p></div>`;
+  document.querySelectorAll('#atabs button').forEach(b => b.onclick = () => { S.adminTab = b.dataset.a; viewAdmin(); });
+  try {
+    if (!S.admin || S.adminDirty) { S.admin = await api('adminData'); S.adminDirty = false; }
+    ({ emp: aEmp, sch: aSch, loc: aLoc, role: aRole, set: aSet, pl: aPl })[S.adminTab]();
+  } catch(e) { $('#abox').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
+async function reloadAdmin(){ S.adminDirty = true; S.empList = null; await viewAdmin(); }
+function locName(ids){
+  if (ids === '全部') return '全部地點';
+  if (!ids) return '<span style="color:var(--bad)">未設定</span>';
+  return ids.split(',').map(id => (S.admin.locations.find(l => l.編號 === id) || {}).名稱).filter(Boolean).map(esc).join('、') || '<span style="color:var(--bad)">未設定</span>';
+}
+function daysTxt(s){ const d = String(s || '').split(',').filter(x => x !== ''); return d.length ? d.sort().map(x => WD[x]).join('') : '無'; }
+
+function aEmp(){
+  const A = S.admin;
+  $('#abox').innerHTML = `<div class="card"><h2>員工帳號（${A.employees.length}）<span class="sp"></span><button class="btn sm" id="add">＋ 新增員工</button></h2>
+    <div class="tw"><table><thead><tr><th>姓名</th><th>帳號</th><th>身分</th><th>狀態</th><th>上班日</th><th>預設班</th><th>可打卡地點</th><th></th></tr></thead><tbody>
+    ${A.employees.map(e => `<tr><td>${esc(e.姓名)}</td><td>${esc(e.帳號)}</td><td>${esc(e.身分)}</td><td>${e.狀態==='離職'?'<span class="pill s">離職</span>':'<span class="pill g">在職</span>'}</td><td>${daysTxt(e.上班日)}</td><td>${esc(e.預設上班)}${e.預設上班?'–':''}${esc(e.預設下班)}</td><td class="wrap">${locName(e.可打卡地點)}</td><td><button class="btn sm ghost" data-e="${esc(e.帳號)}">編輯</button></td></tr>`).join('')}
+    </tbody></table></div></div>`;
+  $('#add').onclick = () => empForm(null);
+  document.querySelectorAll('[data-e]').forEach(b => b.onclick = () => empForm(A.employees.find(e => e.帳號 === b.dataset.e)));
+}
+function empForm(e){
+  const A = S.admin, isNew = !e;
+  e = e || { 帳號: '', 姓名: '', 身分: '使用者', 狀態: '在職', 上班日: '1,2,3,4,5', 預設上班: '08:00', 預設下班: '17:00', 可打卡地點: '', 到職日: '' };
+  const isAdminAcc = e.帳號 === A.adminAccount;
+  const days = String(e.上班日 || '').split(',');
+  const locIds = (e.可打卡地點 || '').split(',');
+  const roles = A.roles.filter(r => isAdminAcc ? r.身分 === A.adminRole : r.身分 !== A.adminRole);
+  openModal(`<h3>${isNew ? '新增員工' : '編輯員工：' + esc(e.姓名)}</h3>
+    <div class="row"><label class="f">帳號<input type="text" id="e_acc" value="${esc(e.帳號)}" ${isNew ? '' : 'disabled'} autocapitalize="off" placeholder="英文或數字"></label>
+    <label class="f">姓名<input type="text" id="e_name" value="${esc(e.姓名)}"></label></div>
+    <div class="row"><label class="f">身分<select id="e_role" ${isAdminAcc ? 'disabled' : ''}>${roles.map(r => `<option ${r.身分===e.身分?'selected':''}>${esc(r.身分)}</option>`).join('')}</select></label>
+    <label class="f">狀態<select id="e_st" ${isAdminAcc ? 'disabled' : ''}><option ${e.狀態!=='離職'?'selected':''}>在職</option><option ${e.狀態==='離職'?'selected':''}>離職</option></select></label></div>
+    <label class="f">${isNew ? '密碼' : '重設密碼（不改請留空）'}<input type="text" id="e_pw" autocomplete="off" placeholder="至少 4 個字"></label>
+    <label class="f">到職日<input type="date" id="e_on" value="${esc((e.到職日||'').replace(/\//g,'-'))}"></label>
+    <p style="margin:6px 0 4px;font-weight:700">預設上班日與時間（班表沒有另外設定時使用）</p>
+    <div>${[1,2,3,4,5,6,0].map(d => `<label class="chk"><input type="checkbox" class="e_day" value="${d}" ${days.includes(String(d))?'checked':''}>${WD[d]}</label>`).join('')}</div>
+    <div class="row"><label class="f">上班<input type="time" id="e_in" value="${esc(e.預設上班)}"></label><label class="f">下班<input type="time" id="e_out" value="${esc(e.預設下班)}"></label></div>
+    <p class="muted" style="margin-top:-4px">下班時間比上班早，代表跨夜班（例如 20:00–08:00）。</p>
+    <p style="margin:6px 0 4px;font-weight:700">可以打卡的地點</p>
+    <label class="chk"><input type="checkbox" id="e_all" ${e.可打卡地點==='全部'?'checked':''}>全部地點</label>
+    <div id="e_locs">${A.locations.length ? A.locations.map(l => `<label class="chk"><input type="checkbox" class="e_loc" value="${esc(l.編號)}" ${locIds.includes(l.編號)?'checked':''}>${esc(l.名稱)}</label>`).join('') : '<p class="muted">還沒有建立打卡地點，請先到「打卡地點」新增。</p>'}</div>
+    <div class="mact"><button class="btn ghost" onclick="closeModal()">取消</button><button class="btn" id="e_save">儲存</button></div>`);
+  const sync = () => document.querySelectorAll('.e_loc').forEach(c => c.disabled = $('#e_all').checked);
+  $('#e_all').onchange = sync; sync();
+  $('#e_save').onclick = ev => busy(ev.target, async () => {
+    const emp = {
+      帳號: $('#e_acc').value.trim(), 姓名: $('#e_name').value.trim(), 身分: $('#e_role').value, 狀態: $('#e_st').value, 密碼: $('#e_pw').value,
+      到職日: $('#e_on').value, 上班日: [...document.querySelectorAll('.e_day:checked')].map(c => c.value).join(','),
+      預設上班: $('#e_in').value, 預設下班: $('#e_out').value,
+      可打卡地點: $('#e_all').checked ? '全部' : [...document.querySelectorAll('.e_loc:checked')].map(c => c.value).join(',')
+    };
+    const j = await api('saveEmployee', { employee: emp, isNew });
+    closeModal(); toast(j.msg); reloadAdmin();
+  });
+}
+
+function aSch(){
+  const A = S.admin;
+  const emps = A.employees.filter(e => e.狀態 !== '離職');
+  $('#abox').innerHTML = `<div class="card"><h2>班表設定</h2>
+    <p class="muted">每位員工會自動套用「預設上班日與時間」。某幾天要換班、改時間或排休，在這裡設定即可。</p>
+    <div class="row"><label class="f">員工<select id="s_emp">${emps.map(e => `<option value="${esc(e.帳號)}" ${e.帳號===S.schEmp?'selected':''}>${esc(e.姓名)}（${esc(e.帳號)}）</option>`).join('')}</select></label>
+    <label class="f">月份<input type="month" id="s_mo" value="${(S.schMonth || monthStr()).replace('/', '-')}"></label>
+    <div style="flex:0 0 auto;margin-bottom:10px"><button class="btn" id="s_load">載入</button></div></div></div>
+    <div id="s_box"></div>`;
+  $('#s_load').onclick = ev => busy(ev.target, async () => {
+    S.schEmp = $('#s_emp').value; S.schMonth = $('#s_mo').value.replace('-', '/');
+    const j = await api('getSchedule', { account: S.schEmp, month: S.schMonth });
+    renderSch(j.list);
+  });
+  if (emps.length) $('#s_load').click();
+}
+function renderSch(list){
+  $('#s_box').innerHTML = `<div class="card"><h2>${rocMonth(S.schMonth)} 班表<span class="sp"></span><button class="btn sm ghost" id="s_reset">全部恢復預設</button><button class="btn sm" id="s_save">儲存班表</button></h2>
+    <div class="tw"><table><thead><tr><th>日期</th><th>星期</th><th>預設</th><th>這天</th><th>上班</th><th>下班</th><th>備註</th></tr></thead><tbody>
+    ${list.map((d,i) => `<tr data-i="${i}" style="${d.weekday===0||d.weekday===6?'background:#f8fafc':''}"><td>${roc(d.date)}</td><td>${WD[d.weekday]}</td><td>${esc(d.defaultText)}</td>
+      <td><select class="s_mode" style="min-width:110px"><option value="default" ${d.mode==='default'?'selected':''}>照預設</option><option value="custom" ${d.mode==='custom'?'selected':''}>自訂時間</option><option value="off" ${d.mode==='off'?'selected':''}>休假</option></select></td>
+      <td><input type="time" class="s_in" value="${esc(d.start)}"></td><td><input type="time" class="s_out" value="${esc(d.end)}"></td><td><input type="text" class="s_note" value="${esc(d.note)}" style="min-width:120px"></td></tr>`).join('')}
+    </tbody></table></div></div>`;
+  const sync = tr => { const m = tr.querySelector('.s_mode').value; tr.querySelectorAll('.s_in,.s_out').forEach(x => x.disabled = m !== 'custom'); };
+  document.querySelectorAll('#s_box tr[data-i]').forEach(tr => { sync(tr); tr.querySelector('.s_mode').onchange = () => sync(tr); });
+  $('#s_reset').onclick = () => document.querySelectorAll('#s_box tr[data-i]').forEach(tr => { tr.querySelector('.s_mode').value = 'default'; sync(tr); });
+  $('#s_save').onclick = ev => busy(ev.target, async () => {
+    const days = [...document.querySelectorAll('#s_box tr[data-i]')].map(tr => ({ date: list[tr.dataset.i].date, mode: tr.querySelector('.s_mode').value, start: tr.querySelector('.s_in').value, end: tr.querySelector('.s_out').value, note: tr.querySelector('.s_note').value }));
+    const j = await api('saveSchedule', { account: S.schEmp, month: S.schMonth, days });
+    toast(j.msg);
+  });
+}
+
+function aLoc(){
+  const A = S.admin;
+  $('#abox').innerHTML = `<div class="card"><h2>打卡地點（${A.locations.length}）<span class="sp"></span><button class="btn sm" id="add">＋ 新增地點</button></h2>
+    <div class="list">${A.locations.length ? A.locations.map(l => `<div class="it"><div class="m"><b>${esc(l.名稱)}</b> ${l.啟用==='否'?'<span class="pill s">停用</span>':''}
+      <div>半徑 ${esc(l.半徑公尺)} 公尺・<a href="https://www.google.com/maps?q=${esc(l.緯度)},${esc(l.經度)}" target="_blank" rel="noopener">在地圖上查看 ${esc(l.緯度)}, ${esc(l.經度)}</a></div></div>
+      <button class="btn sm ghost" data-l="${esc(l.編號)}">編輯</button></div>`).join('') : '<p class="muted">還沒有打卡地點。建議人站在現場，用「抓我現在的位置」建立最準。</p>'}</div></div>`;
+  $('#add').onclick = () => locForm(null);
+  document.querySelectorAll('[data-l]').forEach(b => b.onclick = () => locForm(A.locations.find(l => l.編號 === b.dataset.l)));
+}
+function locForm(l){
+  const isNew = !l; l = l || { 名稱: '', 緯度: '', 經度: '', 半徑公尺: '100', 啟用: '是' };
+  openModal(`<h3>${isNew ? '新增打卡地點' : '編輯打卡地點'}</h3>
+    <label class="f">地點名稱<input type="text" id="l_n" value="${esc(l.名稱)}" placeholder="例如：○○社區管理室"></label>
+    <button class="btn block warn" id="l_here" style="margin-bottom:12px">📍 抓我現在的位置</button>
+    <div class="row"><label class="f">緯度<input type="text" id="l_lat" value="${esc(l.緯度)}" inputmode="decimal"></label><label class="f">經度<input type="text" id="l_lng" value="${esc(l.經度)}" inputmode="decimal"></label></div>
+    <p class="muted" style="margin-top:-4px">也可以在 Google 地圖長按該地點，複製上方出現的「緯度, 經度」貼到緯度欄。</p>
+    <div class="row"><label class="f">可打卡半徑（公尺）<input type="number" id="l_r" value="${esc(l.半徑公尺)}" min="10" max="5000"></label>
+    <label class="f">狀態<select id="l_on"><option value="是" ${l.啟用!=='否'?'selected':''}>啟用</option><option value="否" ${l.啟用==='否'?'selected':''}>停用</option></select></label></div>
+    <div class="mact">${isNew ? '' : '<button class="btn bad" id="l_del">刪除</button>'}<button class="btn ghost" onclick="closeModal()">取消</button><button class="btn" id="l_save">儲存</button></div>`);
+  $('#l_lat').onchange = () => { const m = /^\s*(-?\d+\.?\d*)\s*[,，]\s*(-?\d+\.?\d*)\s*$/.exec($('#l_lat').value); if (m) { $('#l_lat').value = m[1]; $('#l_lng').value = m[2]; } };
+  $('#l_here').onclick = ev => busy(ev.target, async () => {
+    S.gps = null; const g = await getPos();
+    $('#l_lat').value = g.lat.toFixed(6); $('#l_lng').value = g.lng.toFixed(6);
+    toast(`已抓到位置（誤差約 ${Math.round(g.acc)} 公尺）`);
+  });
+  $('#l_save').onclick = ev => busy(ev.target, async () => {
+    $('#l_lat').onchange();
+    const j = await api('saveLocation', { location: { 編號: l.編號, 名稱: $('#l_n').value, 緯度: $('#l_lat').value.trim(), 經度: $('#l_lng').value.trim(), 半徑公尺: $('#l_r').value, 啟用: $('#l_on').value } });
+    closeModal(); toast(j.msg); reloadAdmin();
+  });
+  if (!isNew) $('#l_del').onclick = ev => { if (confirm('確定刪除「' + l.名稱 + '」？')) busy(ev.target, async () => { const j = await api('deleteLocation', { id: l.編號 }); closeModal(); toast(j.msg); reloadAdmin(); }); };
+}
+
+function aRole(){
+  const A = S.admin;
+  $('#abox').innerHTML = `<div class="card"><h2>身分與權限<span class="sp"></span><button class="btn sm" id="add">＋ 新增身分</button></h2>
+    <p class="muted">每個人都能打卡、提出申請、查看自己的出勤。下面是可以額外開放的功能。</p>
+    <div class="list">${A.roles.map(r => `<div class="it"><div class="m"><b>${esc(r.身分)}</b> ${r.固定==='是'?'<span class="pill s">固定</span>':''}
+      <div>${r.權限 ? r.權限.split(',').filter(Boolean).map(p => esc(A.perms[p] || p)).join('、') : '只有基本功能（打卡、申請、看自己的出勤）'}</div>
+      <div>使用人數：${A.employees.filter(e => e.身分 === r.身分).length}</div></div>
+      ${r.固定==='是' ? '' : `<button class="btn sm ghost" data-r="${esc(r.身分)}">編輯</button>`}</div>`).join('')}</div></div>`;
+  $('#add').onclick = () => roleForm(null);
+  document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => roleForm(A.roles.find(r => r.身分 === b.dataset.r)));
+}
+function roleForm(r){
+  const A = S.admin, isNew = !r; r = r || { 身分: '', 權限: '' };
+  const has = r.權限.split(',');
+  openModal(`<h3>${isNew ? '新增身分' : '編輯身分'}</h3>
+    <label class="f">身分名稱<input type="text" id="r_n" value="${esc(r.身分)}" placeholder="例如：組長"></label>
+    <p style="margin:6px 0 4px;font-weight:700">開放的功能</p>
+    ${PERM_ORDER.map(p => `<div><label class="chk"><input type="checkbox" class="r_p" value="${p}" ${has.includes(p)?'checked':''}>${esc(A.perms[p])}</label></div>`).join('')}
+    <div class="mact">${isNew ? '' : '<button class="btn bad" id="r_del">刪除</button>'}<button class="btn ghost" onclick="closeModal()">取消</button><button class="btn" id="r_save">儲存</button></div>`);
+  $('#r_save').onclick = ev => busy(ev.target, async () => {
+    const j = await api('saveRole', { name: $('#r_n').value, original: isNew ? '' : r.身分, perms: [...document.querySelectorAll('.r_p:checked')].map(c => c.value) });
+    closeModal(); toast(j.msg); reloadAdmin();
+  });
+  if (!isNew) $('#r_del').onclick = ev => { if (confirm('確定刪除身分「' + r.身分 + '」？')) busy(ev.target, async () => { const j = await api('deleteRole', { name: r.身分 }); closeModal(); toast(j.msg); reloadAdmin(); }); };
+}
+
+function aSet(){
+  const A = S.admin;
+  $('#abox').innerHTML = `<div class="card"><h2>系統設定</h2>
+    ${A.settings.map(s => `<label class="f">${esc(s.項目)}<span class="muted">　${esc(s.說明)}</span><input type="${s.項目==='公司名稱'?'text':'number'}" class="st" data-k="${esc(s.項目)}" value="${esc(s.值)}" min="0"></label>`).join('')}
+    <button class="btn block" id="sv">儲存設定</button></div>`;
+  $('#sv').onclick = ev => busy(ev.target, async () => {
+    const o = {}; document.querySelectorAll('.st').forEach(i => o[i.dataset.k] = i.value);
+    const j = await api('saveSettings', { settings: o });
+    toast(j.msg); S.adminDirty = true; loadHome();
+  });
+}
+
+function aPl(){
+  const A = S.admin, t = todayStr().replace(/\//g, '-');
+  $('#abox').innerHTML = `<div class="card"><h2>打卡紀錄查詢</h2>
+    <div class="row"><label class="f">從<input type="date" id="p_f" value="${t.slice(0,8)}01"></label><label class="f">到<input type="date" id="p_t" value="${t}"></label>
+    <label class="f">員工<select id="p_e"><option value="">全部</option>${A.employees.map(e => `<option value="${esc(e.帳號)}">${esc(e.姓名)}</option>`).join('')}</select></label>
+    <div style="flex:0 0 auto;margin-bottom:10px"><button class="btn" id="p_q">查詢</button></div></div></div><div id="p_box"></div>`;
+  $('#p_q').onclick = ev => busy(ev.target, async () => {
+    const j = await api('punchList', { from: $('#p_f').value, to: $('#p_t').value, account: $('#p_e').value });
+    $('#p_box').innerHTML = `<div class="card"><h2>共 ${j.list.length} 筆</h2><div class="tw"><table><thead><tr><th>打卡時間</th><th>姓名</th><th>類別</th><th>班別日期</th><th>判定</th><th>地點</th><th>距離</th><th>位置</th><th>備註</th></tr></thead><tbody>
+      ${j.list.map(p => `<tr class="${/遲到|早退/.test(p.判定)?'bad':''}"><td>${roc(p.打卡時間)}</td><td>${esc(p.姓名)}</td><td>${esc(p.類別)}</td><td>${roc(p.班別日期)}</td><td>${esc(p.判定)}${p.差異分鐘?' '+esc(p.差異分鐘)+'分':''}</td><td>${esc(p.地點)}</td><td>${esc(p.距離公尺)}m</td><td><a href="https://www.google.com/maps?q=${esc(p.緯度)},${esc(p.經度)}" target="_blank" rel="noopener">地圖</a></td><td>${esc(p.備註)}</td></tr>`).join('')}
+      </tbody></table></div></div>`;
+  });
+  $('#p_q').click();
+}
+
+/* ================= 我的 ================= */
+function viewMine(){
+  const h = S.home;
+  $('#main').innerHTML = `<div class="card"><h2>👤 ${esc(h.me.姓名)}</h2>
+    <p class="muted">帳號：${esc(h.me.帳號)}　身分：${esc(h.me.身分)}</p>
+    <p class="muted">可使用功能：打卡、申請、查看自己的出勤${h.me.perms.map(p => '、' + esc(h.permNames[p])).join('')}</p>
+    <p class="muted">可打卡地點：${h.locations.map(l => esc(l.名稱)).join('、') || '未設定'}</p></div>
+    <div class="card"><h2>修改密碼</h2>
+    <label class="f">目前密碼<input type="password" id="o" autocomplete="current-password"></label>
+    <label class="f">新密碼（至少 4 個字）<input type="password" id="n1" autocomplete="new-password"></label>
+    <label class="f">再輸入一次新密碼<input type="password" id="n2" autocomplete="new-password"></label>
+    <button class="btn block" id="cp">修改密碼</button></div>
+    <div class="card"><button class="btn block bad" onclick="if(confirm('確定登出？'))logout()">登出</button>
+    ${API_URL ? '' : '<p class="muted" style="text-align:center;margin:12px 0 0"><a href="#" id="chg">變更系統網址</a></p>'}</div>`;
+  $('#cp').onclick = ev => busy(ev.target, async () => {
+    if ($('#n1').value !== $('#n2').value) throw new Error('兩次輸入的新密碼不一樣');
+    const j = await api('changePassword', { oldPassword: $('#o').value, newPassword: $('#n1').value });
+    toast(j.msg); $('#o').value = $('#n1').value = $('#n2').value = ''; loadHome();
+  });
+  const c = $('#chg'); if (c) c.onclick = e => { e.preventDefault(); if (confirm('變更網址會登出，確定嗎？')) { store.del('pc_api'); logout(true); viewSetup(); } };
+}
+
+boot();
+</script>
+</body>
+</html>
