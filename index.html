@@ -333,7 +333,7 @@ function updateGps(){
   if (S.gpsErr && !S.gps) { box.classList.add('out'); tx.textContent = S.gpsErr; return; }
   if (!S.gps) { tx.textContent = '正在取得定位…'; return; }
   const n = nearest();
-  const acc = `（誤差約 ${Math.round(S.gps.acc)} 公尺）`;
+  const acc = '';
   if (!n) { tx.textContent = '已定位' + acc; return; }
   if (n.d <= n.r) { box.classList.add('in'); tx.textContent = `在「${n.l.名稱}」範圍內，距離 ${Math.round(n.d)} 公尺 ${acc}`; }
   else { box.classList.add('out'); tx.textContent = `距離「${n.l.名稱}」${Math.round(n.d)} 公尺，超出 ${n.r} 公尺範圍 ${acc}`; }
