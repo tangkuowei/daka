@@ -150,7 +150,7 @@ function toast(msg, err){
 async function busy(btn, fn){
   if (btn) { btn.disabled = true; btn._t = btn.innerHTML; btn.innerHTML = '處理中…'; }
   try { return await fn(); }
-  catch(e) { toast(e.message, true); }
+  catch(e) { if (!/of null|of undefined/.test(e.message)) toast(e.message, true); else console.warn(e); }
   finally { if (btn) { btn.disabled = false; btn.innerHTML = btn._t; } }
 }
 // 民國日期：顯示 115/12/03，滑鼠移上去看西元
@@ -433,6 +433,7 @@ async function viewApprove(){
     <div class="card"><h2>最近簽核紀錄</h2><div class="list" id="hist"></div></div>`;
   try {
     const j = await api('pendingRequests');
+    if (!$('#pend')) return; // 已切換到別的分頁
     S.home.pendingApprove = j.list.length;
     const nb = document.querySelector('nav.tabs button[data-t="approve"]'); if (nb) nb.innerHTML = '✅ 簽核' + (j.list.length ? `<span class="badge">${j.list.length}</span>` : '');
     $('#pend').innerHTML = j.list.length ? j.list.map(r => `<div class="it" style="display:block"><div class="m"><b>${esc(r.姓名)}・${esc(r.類別)}</b> ${statusPill(r.狀態)}
@@ -447,7 +448,7 @@ async function viewApprove(){
       const x = await api('decideRequest', { id: b.dataset.id, decision: b.dataset.d, comment });
       toast(x.msg); viewApprove();
     }));
-  } catch(e) { toast(e.message, true); }
+  } catch(e) { if ($('#pend')) toast(e.message, true); }
 }
 
 /* ================= 出勤月報 ================= */
@@ -524,8 +525,9 @@ async function viewAdmin(){
   document.querySelectorAll('#atabs button').forEach(b => b.onclick = () => { S.adminTab = b.dataset.a; viewAdmin(); });
   try {
     if (!S.admin || S.adminDirty) { S.admin = await api('adminData'); S.adminDirty = false; }
+    if (!$('#abox') || S.tab !== 'admin') return; // 已切換到別的分頁
     ({ emp: aEmp, sch: aSch, loc: aLoc, role: aRole, set: aSet, pl: aPl })[S.adminTab]();
-  } catch(e) { $('#abox').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+  } catch(e) { const ab = $('#abox'); if (ab) ab.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
 }
 async function reloadAdmin(){ S.adminDirty = true; S.empList = null; await viewAdmin(); }
 function locName(ids){
@@ -597,6 +599,7 @@ function aSch(){
   if (emps.length) $('#s_load').click();
 }
 function renderSch(list){
+  if (!$('#s_box')) return;
   $('#s_box').innerHTML = `<div class="card"><h2>${rocMonth(S.schMonth)} 班表<span class="sp"></span><button class="btn sm ghost" id="s_reset">全部恢復預設</button><button class="btn sm" id="s_save">儲存班表</button></h2>
     <div class="tw"><table><thead><tr><th>日期</th><th>星期</th><th>預設</th><th>這天</th><th>上班</th><th>下班</th><th>備註</th></tr></thead><tbody>
     ${list.map((d,i) => `<tr data-i="${i}" style="${d.weekday===0||d.weekday===6?'background:#f8fafc':''}"><td>${roc(d.date)}</td><td>${WD[d.weekday]}</td><td>${esc(d.defaultText)}</td>
@@ -692,6 +695,7 @@ function aPl(){
     <div style="flex:0 0 auto;margin-bottom:10px"><button class="btn" id="p_q">查詢</button></div></div></div><div id="p_box"></div>`;
   $('#p_q').onclick = ev => busy(ev.target, async () => {
     const j = await api('punchList', { from: $('#p_f').value, to: $('#p_t').value, account: $('#p_e').value });
+    if (!$('#p_box')) return;
     $('#p_box').innerHTML = `<div class="card"><h2>共 ${j.list.length} 筆</h2><div class="tw"><table><thead><tr><th>打卡時間</th><th>姓名</th><th>類別</th><th>班別日期</th><th>判定</th><th>地點</th><th>距離</th><th>位置</th><th>備註</th></tr></thead><tbody>
       ${j.list.map(p => `<tr class="${/遲到|早退/.test(p.判定)?'bad':''}"><td>${roc(p.打卡時間)}</td><td>${esc(p.姓名)}</td><td>${esc(p.類別)}</td><td>${roc(p.班別日期)}</td><td>${esc(p.判定)}${p.差異分鐘?' '+esc(p.差異分鐘)+'分':''}</td><td>${esc(p.地點)}</td><td>${esc(p.距離公尺)}m</td><td><a href="https://www.google.com/maps?q=${esc(p.緯度)},${esc(p.經度)}" target="_blank" rel="noopener">地圖</a></td><td>${esc(p.備註)}</td></tr>`).join('')}
       </tbody></table></div></div>`;
